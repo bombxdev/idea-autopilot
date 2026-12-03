@@ -30,3 +30,17 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         # the page's photo picker offers the camera too; iOS closes an app that uses it without this text
         INFOPLIST_KEY_NSCameraUsageDescription: แนบรูปถ่ายไปกับไอเดีย
+        # asked once: the app talks to the PC directly on the home Wi-Fi (ISSUE-266)
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: ต่อตรงกับคอมที่รัน Idea Autopilot ใน WiFi เดียวกัน
+    # keys GENERATE_INFOPLIST_FILE cannot set: plain http to home / Tailscale addresses only (every message is sealed
+    # with the paired key), and the ideaautopilot:// link the pairing QR on the PC opens
+    info:
+      path: IdeaAutopilot/Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          # the page's fetch() runs as web content: allow it plain http too (it only ever asks the paired PC so)
+          NSAllowsArbitraryLoadsInWebContent: true
+        CFBundleURLTypes:
+          - CFBundleURLName: app.ideaautopilot.pair
+            CFBundleURLSchemes: [ideaautopilot]

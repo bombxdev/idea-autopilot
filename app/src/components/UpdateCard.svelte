@@ -1,6 +1,7 @@
 <script>
   // Updating the program: the latest version on GitHub Releases, an "update now" button and an automatic-update switch.
   import { onMount } from "svelte";
+  import { fmtDate, fmtTime, fmtDateTime } from "../lib/datefmt.svelte.js";
   import { api } from "../lib/api.js";
   import { toast } from "../lib/store.svelte.js";
   import { ask } from "../lib/dialog.svelte.js";
@@ -36,7 +37,7 @@
     u = { ...u, auto: on };
   }
   const MODE = { installer: "ติดตั้งด้วยตัวติดตั้ง", scoop: "ติดตั้งด้วย Scoop", portable: "แบบพกพา", devbin: "โฟลเดอร์โปรเจกต์ (bin)", dev: "รุ่นสำหรับพัฒนา", "os-package": "แพ็กเกจ macOS/Linux" };
-  const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : "—");
+  const when = (ts) => (ts ? fmtDateTime(ts) : "—");
 </script>
 
 {#if u}

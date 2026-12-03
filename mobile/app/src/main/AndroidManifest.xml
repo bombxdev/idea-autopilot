@@ -1,20 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- cleartext: the PC on the home network / Tailscale answers on plain http://<ip>:47822; every request and answer
+         is AES-GCM sealed with the paired key (lan.rs, ISSUE-266), GitHub stays https -->
     <application
         android:label="Idea Autopilot"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="false"
+        android:usesCleartextTraffic="true"
         android:allowBackup="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- the pairing QR on the PC (Settings → มือถือ): ideaautopilot://pair?c=IA1-… opens the app and pairs it -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ideaautopilot" android:host="pair" />
             </intent-filter>
         </activity>
     </application>

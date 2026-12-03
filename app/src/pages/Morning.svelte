@@ -1,4 +1,5 @@
 <script>
+  import QuotaBlock from "../components/QuotaBlock.svelte";
   import Icon from "../components/Icon.svelte";
   import { onMount } from "svelte";
   import { store, questionsFor } from "../lib/store.svelte.js";
@@ -13,7 +14,7 @@
   });
 
   const since = $derived(digest?.body?.since ?? Date.now() / 1000 - 86400);
-  const visible = $derived(store.ideas.filter((i) => !["archived", "deleted"].includes(i.status)));
+  const visible = $derived(store.ideas.filter((i) => !i.media_kind && !["archived", "deleted"].includes(i.status)));
   const asking = $derived(visible.filter((i) => questionsFor(i.id).length > 0));
   // one list of everything that waits for the owner (ISSUE-100)
   const box = $derived(inbox());
@@ -39,12 +40,8 @@
     <button class="ghost small" onclick={async () => (digest = await api.makeDigest())}>สรุปใหม่ตอนนี้</button>
   </div>
 
-  <div class="tiles">
-    <div class="tile"><span class="lbl">ใช้ไปแล้วสัปดาห์นี้</span><span class="num">{pct(d?.week_pct)}</span><span class="faint small">รีเซ็ต {clock(store.state?.snap?.week_reset)}</span></div>
-    <div class="tile"><span class="lbl">บอทใช้ตั้งแต่สรุปล่าสุด</span><span class="num teal">{pct(b?.bot_pct, 1)}</span><span class="faint small">{b?.runs ?? 0} รอบงาน</span></div>
-    <div class="tile"><span class="lbl">กันไว้ให้งานคุณ</span><span class="num amber">{pct(d?.reserve)}</span><span class="faint small">ช่วงเวลางานที่เหลือ</span></div>
-    <div class="tile"><span class="lbl">บอทยังใช้ได้อีก</span><span class="num">{pct(Math.max(0, d?.bot_budget ?? 0))}</span><span class="faint small">วันนี้ {pct(d?.today_allowance, 1)}</span></div>
-  </div>
+  <!-- every account's week in four plain parts (ISSUE-193): the old tiles showed one unnamed account -->
+  <QuotaBlock />
 
   {#if store.state?.current}
     <section>

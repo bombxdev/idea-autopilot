@@ -1,0 +1,61 @@
+{
+  "units": "relative phase weights; normalize to action duration; proposed defaults",
+  "jump": [
+    [
+      "anticipate",
+      0.2
+    ],
+    [
+      "launch",
+      0.1
+    ],
+    [
+      "airborne",
+      0.4
+    ],
+    [
+      "land",
+      0.15
+    ],
+    [
+      "recover",
+      0.15
+    ]
+  ],
+  "reach": [
+    [
+      "prepare",
+      0.15
+    ],
+    [
+      "extend",
+      0.45
+    ],
+    [
+      "contact",
+      0.15
+    ],
+    [
+      "settle",
+      0.25
+    ]
+  ],
+  "walk": [
+    [
+      "left_contact",
+      0.25
+    ],
+    [
+      "left_stance",
+      0.25
+    ],
+    [
+      "right_contact",
+      0.25
+    ],
+    [
+      "right_stance",
+      0.25
+    ]
+  ]
+}

@@ -155,6 +155,7 @@ pub fn open(path: &Path) -> Result<Connection> {
         [],
     );
     let _ = conn.execute("CREATE INDEX IF NOT EXISTS ix_acct_usage ON account_usage(account, ts)", []);
+    crate::quota_parts::migrate(&conn);
     // 1 = ran in full-power mode
     let _ = conn.execute("ALTER TABLE runs ADD COLUMN power INTEGER NOT NULL DEFAULT 0", []);
     let _ = conn.execute("ALTER TABLE usage_snapshots ADD COLUMN code TEXT", []);
@@ -170,6 +171,8 @@ pub fn open(path: &Path) -> Result<Connection> {
     let _ = conn.execute("ALTER TABLE ideas ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
     let _ = conn.execute("ALTER TABLE ideas ADD COLUMN fixing INTEGER NOT NULL DEFAULT 0", []);
     crate::rounds::migrate(&conn);
+    crate::media::migrate(&conn);
+    crate::super_auto::migrate(&conn);
     clear_failed_by_chat(&conn);
     Ok(conn)
 }
@@ -409,6 +412,21 @@ pub fn set_scope(c: &Connection, id: i64, scope: &str) -> Result<()> {
 pub fn set_pinned(c: &Connection, id: i64, on: bool) -> Result<()> {
     c.execute("UPDATE ideas SET pinned=?2 WHERE id=?1", params![id, on])?;
     Ok(())
+}
+
+/// Favourite ideas, newest favourite first (ISSUE-252): shown together in one section above the board whatever their
+/// kind (idea / picture / video) or column. Kept as a list in settings — the ideas table stays as it is.
+pub fn favorites(c: &Connection) -> Vec<i64> {
+    get_setting(c, "favorites").and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+pub fn set_favorite(c: &Connection, id: i64, on: bool) -> Result<()> {
+    let mut f = favorites(c);
+    f.retain(|x| *x != id);
+    if on {
+        f.insert(0, id);
+    }
+    set_setting(c, "favorites", &serde_json::to_string(&f).unwrap_or_default())
 }
 
 pub fn set_fixing(c: &Connection, id: i64, on: bool) -> Result<()> {
@@ -691,10 +709,10 @@ pub fn run_spans_since_account(c: &Connection, since: i64, account: &str, legacy
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-pub fn insert_account_usage(c: &Connection, account: &str, s: &crate::usage::Snapshot) {
+pub fn insert_account_usage(c: &Connection, account: &str, s: &crate::usage::Snapshot, bot: bool) {
     let _ = c.execute(
-        "INSERT INTO account_usage(ts,account,five_pct,week_pct,source) VALUES(?1,?2,?3,?4,?5)",
-        params![s.ts, account, s.five_pct, s.week_pct, s.source],
+        "INSERT INTO account_usage(ts,account,five_pct,week_pct,source,bot) VALUES(?1,?2,?3,?4,?5,?6)",
+        params![s.ts, account, s.five_pct, s.week_pct, s.source, bot as i64],
     );
 }
 
@@ -732,6 +750,14 @@ pub fn run_spans_since(c: &Connection, since: i64) -> Result<Vec<(i64, Option<i6
 pub fn is_fresh(c: &Connection) -> bool {
     let n = |t: &str| c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).unwrap_or(0);
     n("ideas") == 0 && n("runs") == 0
+}
+
+/// The owner just worked on this idea (a chat message, "go on", "dig deeper"…): it moves to the top of the board order.
+/// Pinned cards are shown above the rest, so a pinned one goes to the top of the pinned and any other one to the top
+/// just under them (ISSUE-251). Bot runs do not move cards: the bot picks from the top, so moving its own idea up
+/// would keep it on one idea for ever.
+pub fn bump(c: &Connection, id: i64) {
+    let _ = c.execute("UPDATE ideas SET sort=(SELECT COALESCE(MIN(sort), 0) - 1 FROM ideas) WHERE id=?1", [id]);
 }
 
 pub fn recover_runs(c: &Connection) -> Result<()> {

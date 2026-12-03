@@ -44,6 +44,17 @@ try {
         }
     }
 } finally {
-    if ($Minimized) { Start-Process "$bin\idea-autopilot.exe" -ArgumentList "--minimized" } else { Start-Process "$bin\idea-autopilot.exe" }
+    # start it through WMI, not as a child of this script: a deploy run from an AI tool (Claude desktop, a terminal)
+    # made the app part of that tool's process family, so when the tool updated or closed, Windows ended the app and
+    # its watcher together, with nothing in the log (ISSUE-258). A WMI start belongs to no one but the user.
+    $cmd = "`"$bin\idea-autopilot.exe`"" + $(if ($Minimized) { " --minimized" } else { "" })
+    $started = $false
+    try {
+        $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $bin }
+        $started = ($r.ReturnValue -eq 0)
+    } catch {}
+    if (-not $started) {
+        if ($Minimized) { Start-Process "$bin\idea-autopilot.exe" -ArgumentList "--minimized" } else { Start-Process "$bin\idea-autopilot.exe" }
+    }
 }
 if ($copied) { Write-Host "updated and restarted: $bin\idea-autopilot.exe" } else { Write-Host "copy FAILED - restarted the previous version: $bin\idea-autopilot.exe"; exit 1 }

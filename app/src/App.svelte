@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import ConfirmHost from "./components/ConfirmHost.svelte";
   import { store, start, refresh, toast } from "./lib/store.svelte.js";
+  import { setDateFormats } from "./lib/datefmt.svelte.js";
   import { api, pct, listen } from "./lib/api.js";
   import { t, isRtl } from "./lib/i18n.js";
   import { setUiLang, tr } from "./lib/uitrans.svelte.js";
@@ -16,10 +17,12 @@
   import Library from "./pages/Library.svelte";
   import Skills from "./pages/Skills.svelte";
   import Roles from "./pages/Roles.svelte";
+  import Super from "./pages/Super.svelte";
   import Settings from "./pages/Settings.svelte";
   import Activity from "./pages/Activity.svelte";
   import Sessions from "./pages/Sessions.svelte";
   import Workspace from "./pages/Workspace.svelte";
+  import Gallery from "./pages/Gallery.svelte";
   import QuotaMini from "./components/QuotaMini.svelte";
   import { inbox, loadReview } from "./lib/review.svelte.js";
   import IdeaDrawer from "./components/IdeaDrawer.svelte";
@@ -29,6 +32,7 @@
   import Setup from "./components/Setup.svelte";
   import UpdateCard from "./components/UpdateCard.svelte";
   import WhatsNew from "./components/WhatsNew.svelte";
+  import CliUpdates from "./components/CliUpdates.svelte";
 
   // 8 entries in 3 groups (ISSUE-098): pages about the same thing share one entry and show as tabs on the page
   // ("usage" under quota, "sessions" under activity) — the page keys stay, so old links still open the right view
@@ -38,7 +42,9 @@
     { key: "morning", icon: "sun" },
     { key: "board", icon: "board" },
     { key: "workspace", icon: "windows" },
+    { key: "gallery", icon: "image" },
     { key: "library", icon: "book" },
+    { key: "super", icon: "rocketup" },
     { group: "AI" },
     { key: "quota", icon: "gauge", also: ["usage"] },
     { key: "skills", icon: "toolbox" },
@@ -64,6 +70,7 @@
     // interface language (English until the owner chooses)
     api.settings().then((x) => {
       store.lang = x.language || "en";
+      setDateFormats(x);
       document.documentElement.dir = isRtl(store.lang) ? "rtl" : "ltr";
       setUiLang(store.lang);
     }).catch(() => {});
@@ -117,6 +124,8 @@
   const openQ = $derived(inbox().count);
   // two fixed lines (ISSUE-121): a short headline that always fits, and the details under it ("…" when long, the whole
   // text on hover) — so the header never changes width or height when the state changes
+  // Super Autopilot: cards and results waiting for the owner (ISSUE-186)
+  const superWait = $derived((s?.super_waiting?.new ?? 0) + (s?.super_waiting?.results ?? 0));
   const botState = $derived.by(() => {
     if (!s) return { cls: "idle", head: "กำลังโหลด…", detail: "" };
     if (s.role === "follower") return { cls: "idle", head: "เครื่องรอง", detail: "บอทรันที่เครื่องหลัก" };
@@ -195,6 +204,8 @@
           onmouseenter={(e) => railTip(e, t("nav_" + n.key, store.lang))} onmouseleave={() => (tip = null)}>
           <span class="ico"><Icon name={n.icon} /></span>{t("nav_" + n.key, store.lang)}
           {#if n.key === "morning" && openQ > 0}<span class="badge">{openQ}</span>{/if}
+          {#if n.key === "super"}<span class="beta-nav" title="ยังเป็นรุ่นทดลอง">BETA</span>{/if}
+          {#if n.key === "super" && superWait > 0}<span class="badge" title="ข้อเสนอและผลทดลองที่รอคุณดู">{superWait}</span>{/if}
         </button>
         {/if}
       {/each}
@@ -208,6 +219,7 @@
   {#if tip}<div class="railtip" style="top:{tip.y}px">{tip.text}</div>{/if}
 
   <main>
+    <CliUpdates />
     <header>
       {#if phone}<button class="ghost menubtn" aria-label="เมนู" onclick={() => (menuOpen = !menuOpen)}><Icon name="list" /></button>{/if}
       <QuickAdd />
@@ -246,12 +258,14 @@
       {:else if store.page === "dashboard"}<Dashboard />
       {:else if store.page === "workspace"}<Workspace />
       {:else if store.page === "board"}<Board />
+      {:else if store.page === "gallery"}<Gallery />
       {:else if store.page === "quota"}<Quota />
       {:else if store.page === "usage"}<Usage />
       {:else if store.page === "sessions"}<Sessions />
       {:else if store.page === "library"}<Library />
       {:else if store.page === "skills"}<Skills />
       {:else if store.page === "roles"}<Roles />
+      {:else if store.page === "super"}<Super />
       {:else if store.page === "activity"}<Activity />
       {:else}<Settings />{/if}
     </section>
@@ -293,6 +307,8 @@
   .ptab.on { background: var(--bg-2); border-color: var(--teal); color: var(--text); font-weight: 600; }
   .nav.on { background: var(--card-2); color: var(--text); font-weight: 500; }
   .ico { width: 20px; text-align: center; }
+  .beta-nav { margin-left: 6px; font-size: 9px; font-weight: 700; letter-spacing: 0.05em; color: var(--amber); border: 1px solid var(--amber); border-radius: 999px; padding: 0 5px; line-height: 1.5; }
+  .rail .beta-nav { display: none; }
   .badge { margin-left: auto; background: var(--amber); color: #2a1a00; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 0 7px; }
   .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
   .kbd { display: flex; justify-content: space-between; align-items: center; color: var(--text-3); }

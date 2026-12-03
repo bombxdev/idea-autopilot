@@ -45,7 +45,7 @@ pub fn rules_md() -> String {
 
 ## ขอบเขตการทำงาน (สำคัญมาก)
 - ทำงานและเขียนไฟล์ **เฉพาะในโฟลเดอร์ของไอเดียปัจจุบัน** (current working directory) เท่านั้น
-- อ่านไฟล์นอกโฟลเดอร์ได้: `../../knowledge/` และโฟลเดอร์ไอเดียอื่นใน `../` (อ้างอิงความรู้เก่า) และ**ไฟล์/โฟลเดอร์ที่เจ้าของบอก path มา** (เช่น “อ่านไฟล์ใน D:\งาน\PDF”) — อ่านอย่างเดียว ห้ามแก้ ย้าย หรือลบของต้นฉบับ ถ้าต้องใช้ต่อให้คัดลอกเฉพาะส่วนที่จำเป็นเข้ามาในโฟลเดอร์ไอเดีย (ไม่ต้องขอให้แนบไฟล์แทน)
+- อ่านไฟล์นอกโฟลเดอร์ได้: `../../knowledge/` และโฟลเดอร์งานอื่นใน `../../ideas/`, `../../images/`, `../../videos/` (อ้างอิงความรู้เก่า) และ**ไฟล์/โฟลเดอร์ที่เจ้าของบอก path มา** (เช่น “อ่านไฟล์ใน D:\งาน\PDF”) — อ่านอย่างเดียว ห้ามแก้ ย้าย หรือลบของต้นฉบับ ถ้าต้องใช้ต่อให้คัดลอกเฉพาะส่วนที่จำเป็นเข้ามาในโฟลเดอร์ไอเดีย (ไม่ต้องขอให้แนบไฟล์แทน)
 - ห้ามแตะโฟลเดอร์ตั้งค่าของเครื่องมือ AI (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.config`), `~/.ssh`, ไฟล์ credentials หรือการตั้งค่าระบบใดๆ
 - ห้าม `git push`, publish package, deploy ขึ้นเซิร์ฟเวอร์จริง, โพสต์ข้อความ, ส่งอีเมล
 - ห้ามสมัครบัญชี ห้ามกรอกรหัสผ่าน ห้ามจ่ายเงิน ห้ามใช้บริการที่ต้องเสียเงิน
@@ -65,7 +65,8 @@ pub fn rules_md() -> String {
 ## วิธีทำงาน
 - เวลามีจำกัดในแต่ละรอบ ทำงานเป็นชิ้นที่จบได้ และบันทึกความคืบหน้าลงไฟล์บ่อยๆ
 - อ่าน IDEA.md, DIRECTIVES.md (คำสั่งเพิ่มเติมจากเจ้าของ — สำคัญที่สุด), ANSWERS.md (คำตอบของเจ้าของ), REPORT.md, PROGRESS.md ก่อนเริ่ม
-- ถ้าไม่แน่ใจ อย่าหยุดรอ ให้เดาทางที่สมเหตุสมผลที่สุด แล้วถามเป็นคำถามแบบตัวเลือกใน STATUS.json
+- ถ้าไม่แน่ใจ อย่าหยุดรอ ให้เดาทางที่ตรงกับคำสั่งล่าสุดก่อนหน้าและสิ่งที่ตกลงไว้แล้วมากที่สุด แล้วถามเป็นคำถามแบบตัวเลือกใน STATUS.json
+- ยึดสิ่งที่งานนี้ตกลงหรือใช้ไปแล้ว (ปีและแหล่งข้อมูล หน่วย สไตล์ ชื่อ — ดู DIRECTIVES.md และ REPORT.md) เป็นฐานของคำสั่งใหม่ เช่น เพิ่งเปลี่ยนไปใช้ข้อมูลปีล่าสุด แล้วสั่ง “ตามกลุ่มอายุ” = ปีล่าสุดนั้นแยกตามกลุ่มอายุ ถ้าหาตามนั้นไม่ได้ (มีแค่ปีเก่ากว่า) ให้บอกตรงๆ ว่าใช้อะไรแทนเพราะอะไร
 - อ้างอิงแหล่งข้อมูล (URL) เมื่อใช้ข้อมูลจากเว็บ และบอกเมื่อข้อมูลไม่แน่นอน
 - ถ้าเครื่องมือของคุณมีช่องอธิบายคำสั่ง (เช่น `description` ของคำสั่ง shell) ให้ใส่เป็น{lang}สั้นๆ ทุกครั้ง เพื่อให้เจ้าของอ่านความคืบหน้าเป็นภาษาคน (บอกว่าทำอะไร ไม่ใช่ตัวโค้ด)
 - ซื่อตรง: ถ้าไอเดียไม่น่าทำ ให้บอกตรงๆ พร้อมเหตุผล และเสนอทางที่ดีกว่า
@@ -105,7 +106,9 @@ pub const IDEA_SETTINGS_JSON: &str = r#"{
 
 pub fn ensure(root: &Path) -> Result<PathBuf> {
     let ws = root.join("workspace");
-    std::fs::create_dir_all(ws.join("ideas"))?;
+    for area in AREAS {
+        std::fs::create_dir_all(ws.join(area))?;
+    }
     std::fs::create_dir_all(ws.join("inbox"))?;
     std::fs::create_dir_all(ws.join("knowledge"))?;
     // same rules under both names: Claude Code reads CLAUDE.md, the other agents read AGENTS.md
@@ -120,8 +123,54 @@ pub fn ensure(root: &Path) -> Result<PathBuf> {
     Ok(ws)
 }
 
+/// Where each kind of work lives (ISSUE-194): ideas, pictures and videos each in their own folder of the workspace,
+/// one folder per job inside, laid out the same way (IDEA.md, AGENTS.md, logs/, REPORT.md, media/ …).
+pub const AREAS: [&str; 3] = ["ideas", "images", "videos"];
+
+/// The folder a media kind's jobs live in ("" or anything else = an ordinary idea).
+pub fn area_for_kind(kind: &str) -> &'static str {
+    match kind {
+        "image" => "images",
+        "video" => "videos",
+        _ => "ideas",
+    }
+}
+
+/// Which folder a job is in, found on disk (a slug is unique across all three): a job not created yet, or not found,
+/// is an ordinary idea — so everything that worked with `ideas/` keeps working.
+pub fn area_of(ws: &Path, slug: &str) -> &'static str {
+    if slug.is_empty() {
+        return "ideas";
+    }
+    for area in ["images", "videos"] {
+        if ws.join(area).join(slug).is_dir() {
+            return area;
+        }
+    }
+    "ideas"
+}
+
+/// A job's folder, wherever it lives (ideas/, images/ or videos/). Every caller keeps using this one function.
 pub fn idea_dir(ws: &Path, slug: &str) -> PathBuf {
-    ws.join("ideas").join(slug)
+    ws.join(area_of(ws, slug)).join(slug)
+}
+
+/// The folder a job gets under a new name: the same area as now (a picture job renamed stays in images/).
+pub fn renamed_dir(ws: &Path, old_slug: &str, new_slug: &str) -> PathBuf {
+    ws.join(area_of(ws, old_slug)).join(new_slug)
+}
+
+/// Move a job's folder into the area of its kind. Ok(true) = moved, Ok(false) = already there (or no folder);
+/// a rename only, nothing is deleted — when it fails the job stays where it was and still works.
+pub fn move_to_area(ws: &Path, slug: &str, area: &str) -> Result<bool> {
+    let from = idea_dir(ws, slug);
+    let to = ws.join(area).join(slug);
+    if from == to || !from.is_dir() || to.exists() {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(ws.join(area))?;
+    std::fs::rename(&from, &to)?;
+    Ok(true)
 }
 
 /// ASCII slug: id + latin words from the title (Thai titles fall back to the id only).
@@ -139,7 +188,14 @@ pub fn make_slug(id_hint: i64, title: &str) -> String {
 }
 
 pub fn create_idea_folder(ws: &Path, slug: &str, title: &str, body: &str) -> Result<PathBuf> {
-    let dir = idea_dir(ws, slug);
+    create_idea_folder_in(ws, slug, area_of(ws, slug), title, body)
+}
+
+/// The same folder layout in the area of its kind (ideas/, images/, videos/) — a picture or video job is made where
+/// it belongs from the start, never first under ideas/.
+pub fn create_idea_folder_in(ws: &Path, slug: &str, area: &str, title: &str, body: &str) -> Result<PathBuf> {
+    let area = if AREAS.contains(&area) { area } else { "ideas" };
+    let dir = ws.join(area).join(slug);
     std::fs::create_dir_all(dir.join("logs"))?;
     // Claude Code's own guard rails: only worth having when Claude Code is on this machine
     if crate::providers::installed("claude") {
@@ -343,6 +399,7 @@ pub fn agents_md(idea: &Idea, ia: &str) -> String {
          - Do not leave servers running; stop processes you started.\n\
          - Never drive the real keyboard or mouse (keybd_event, SendInput, mouse_event, SetCursorPos, SendKeys, pyautogui, AutoHotkey…): the owner is often using this PC while you work, and fake key presses switch their input language, type into their windows or move their cursor. Test input logic by calling the handlers directly or in a hidden window; what truly needs real hands goes under \"ต้องการจากคุณ\".\n\
          {web}\n\
+         {media}\
          - Keep the existing behaviour and tests passing unless the owner asked to change them.\n\
          - Every line of `DIRECTIVES.md` is a request of the owner (\"(สั่งในแชต)\" = said in a chat; a question there is just a question). \
            Do what was asked, not an easier substitute (if it cannot be done as asked, say why under \"ต้องการจากคุณ\" and do the rest).\n\
@@ -362,6 +419,7 @@ pub fn agents_md(idea: &Idea, ia: &str) -> String {
         id = idea.id,
         title = idea.title,
         web = web_rule(ia),
+        media = crate::media::rule(ia),
         lang_en = { let c = REPORT_LANG.lock().clone(); crate::lang::name(if c.is_empty() { crate::lang::DEFAULT } else { &c }) },
     )
 }
@@ -496,7 +554,7 @@ mod tests {
         assert_eq!(agents, std::fs::read_to_string(ws.join("CLAUDE.md")).unwrap(), "same rules for every agent");
         assert!(agents.contains("English"));
         assert!(!agents.contains("Windows 11 มี node 22"), "no machine of the author baked in");
-        for entry in ["ideas", "inbox", "knowledge"] {
+        for entry in ["ideas", "images", "videos", "inbox", "knowledge"] {
             assert!(std::fs::read_dir(ws.join(entry)).unwrap().next().is_none(), "{entry} must start empty");
         }
 
@@ -556,4 +614,32 @@ second line");
         assert!(md.starts_with("# new title") && md.contains("second line") && md.contains("## การตีความ") && !md.contains("old text"), "{md}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn each_kind_of_job_lives_in_its_own_folder() {
+        let root = std::env::temp_dir().join(format!("ia-areas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let ws = ensure(&root).unwrap();
+        // not created yet / an ordinary idea: ideas/
+        assert_eq!(idea_dir(&ws, "idea-0007"), ws.join("ideas").join("idea-0007"));
+        create_idea_folder(&ws, "idea-0007", "t", "b").unwrap();
+        assert_eq!(area_of(&ws, "idea-0007"), "ideas");
+        // a picture job is made under images/ from the start, a video job under videos/
+        let pic = create_idea_folder_in(&ws, "idea-0008", area_for_kind("image"), "t", "b").unwrap();
+        assert_eq!(pic, ws.join("images").join("idea-0008"));
+        assert_eq!(idea_dir(&ws, "idea-0008"), pic);
+        create_idea_folder_in(&ws, "idea-0009", area_for_kind("video"), "t", "b").unwrap();
+        assert_eq!(area_of(&ws, "idea-0009"), "videos");
+        assert!(ws.join("videos").join("idea-0009").join("IDEA.md").is_file(), "same layout in every area");
+        // an old picture job under ideas/ moves once, keeping its files; moving again does nothing
+        create_idea_folder(&ws, "idea-0010", "t", "b").unwrap();
+        std::fs::create_dir_all(ws.join("ideas/idea-0010/media")).unwrap();
+        std::fs::write(ws.join("ideas/idea-0010/media/a.png"), b"x").unwrap();
+        assert!(move_to_area(&ws, "idea-0010", "images").unwrap());
+        assert!(ws.join("images/idea-0010/media/a.png").is_file() && !ws.join("ideas/idea-0010").exists());
+        assert!(!move_to_area(&ws, "idea-0010", "images").unwrap());
+        assert!(!move_to_area(&ws, "idea-0099", "images").unwrap(), "no folder: nothing to move");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
 }

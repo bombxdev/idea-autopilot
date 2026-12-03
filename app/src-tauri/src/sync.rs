@@ -22,9 +22,10 @@ use tauri::{AppHandle, Manager};
 use crate::db;
 use crate::state::AppState;
 
-const TABLES: &[&str] = &["ideas", "questions", "directives", "runs", "calendar_overrides", "digests", "settings"];
+// media_ideas: which jobs are pictures / videos, so a second PC and the phone find their folders (ISSUE-194)
+const TABLES: &[&str] = &["ideas", "questions", "directives", "runs", "calendar_overrides", "digests", "settings", "media_ideas"];
 /// settings that belong to one machine and must not travel
-const LOCAL_SETTINGS: &[&str] = &["autostart", "hotkey", "sync_dir", "brain_dir", "brain_personal", "brain_work", "extra_inbox", "digest_day", "seen_version", "workspace_windows"];
+const LOCAL_SETTINGS: &[&str] = &["phone_lan", "autostart", "hotkey", "sync_dir", "brain_dir", "brain_personal", "brain_work", "extra_inbox", "digest_day", "seen_version", "workspace_windows"];
 
 /// Settings that stay on this machine: machine paths, plus every secret (bot tokens, chat ids…).
 fn is_local_setting(key: &str) -> bool {
@@ -223,21 +224,36 @@ fn dump_table(c: &Connection, table: &str, extra: &str) -> Result<Vec<Value>> {
     Ok(rows)
 }
 
-fn publish_state(c: &Connection, dir: &Path) -> Result<()> {
-    let state = dir.join("state");
-    for t in TABLES {
-        let mut rows = dump_table(c, t, "")?;
-        if *t == "settings" {
+/// One published `state/<name>.json` as text (a table, models, rounds or events) — the same for the sync folder and
+/// for a phone asking the PC directly on the home network (lan.rs). None for a name that is not one of them.
+pub fn state_file(c: &Connection, name: &str) -> Result<Option<String>> {
+    let Some(stem) = name.strip_suffix(".json") else { return Ok(None) };
+    let v = if TABLES.contains(&stem) {
+        let mut rows = dump_table(c, stem, "")?;
+        if stem == "settings" {
             rows.retain(|r| !is_local_setting(r["key"].as_str().unwrap_or("")));
         }
-        write_if_changed(&state.join(format!("{t}.json")), &serde_json::to_string_pretty(&rows)?)?;
+        json!(rows)
+    } else {
+        match stem {
+            // the AIs and checked models the phone app can choose from
+            "models" => crate::model_check::options_for_phone(c),
+            // the newest chat rounds, light, for the phone's "ทำล่าสุด" (ISSUE-164)
+            "rounds" => json!(crate::rounds::recent_light(c, 30)),
+            "events" => json!(dump_table(c, "events", "ORDER BY id DESC LIMIT 500")?),
+            _ => return Ok(None),
+        }
+    };
+    Ok(Some(serde_json::to_string_pretty(&v)?))
+}
+
+fn publish_state(c: &Connection, dir: &Path) -> Result<()> {
+    let state = dir.join("state");
+    for t in TABLES.iter().chain(["models", "rounds", "events"].iter()) {
+        if let Some(text) = state_file(c, &format!("{t}.json"))? {
+            write_if_changed(&state.join(format!("{t}.json")), &text)?;
+        }
     }
-    // the AIs and checked models the phone app can choose from
-    write_if_changed(&state.join("models.json"), &serde_json::to_string_pretty(&crate::model_check::options_for_phone(c))?)?;
-    // the newest chat rounds, light, for the phone's "ทำล่าสุด" (ISSUE-164)
-    write_if_changed(&state.join("rounds.json"), &serde_json::to_string_pretty(&crate::rounds::recent_light(c, 30))?)?;
-    let events = dump_table(c, "events", "ORDER BY id DESC LIMIT 500")?;
-    write_if_changed(&state.join("events.json"), &serde_json::to_string_pretty(&events)?)?;
     // quota history, one CSV per month (only the current month changes)
     let snaps = dump_table(c, "usage_snapshots", "ORDER BY ts")?;
     let mut months: std::collections::BTreeMap<String, String> = Default::default();
@@ -452,8 +468,12 @@ pub fn git_commit_push(dir: &Path, message: &str) -> Result<()> {
 
 // ---------- periodic work ----------
 
+pub fn leader_value() -> Value {
+    json!({ "machine": machine(), "heartbeat": db::now(), "version": env!("CARGO_PKG_VERSION") })
+}
+
 fn write_leader(dir: &Path) -> Result<()> {
-    let v = json!({ "machine": machine(), "heartbeat": db::now(), "version": env!("CARGO_PKG_VERSION") });
+    let v = leader_value();
     std::fs::create_dir_all(dir)?;
     std::fs::write(dir.join("leader.json"), serde_json::to_string_pretty(&v)?)?;
     Ok(())
@@ -528,7 +548,9 @@ pub fn tick(app: &AppHandle) -> Result<()> {
                 }
             }
             publish_state(&st.db.lock(), &dir)?;
-            mirror(&st.ws.join("ideas"), &dir.join("workspace").join("ideas"))?;
+            for area in crate::workspace::AREAS {
+                mirror(&st.ws.join(area), &dir.join("workspace").join(area))?;
+            }
             mirror(&st.ws.join("knowledge"), &dir.join("workspace").join("knowledge"))?;
             st.rt.lock().sync_published = now;
             if git_mode {
@@ -542,22 +564,9 @@ pub fn tick(app: &AppHandle) -> Result<()> {
         let decided = !st.rt.lock().decision.code.is_empty();
         if decided && now - st.rt.lock().sync_live >= if live_session { 10 } else { LIVE_EVERY } {
             st.rt.lock().sync_live = now;
-            let mut v = crate::scheduler::state_json(&st);
-            let log: Vec<String> = st.rt.lock().live_log.iter().rev().take(25).rev().cloned().collect();
-            v["live_log"] = json!(log);
-            v["open_questions"] = json!(db::questions(&st.db.lock(), None, true).map(|q| q.len()).unwrap_or(0));
-            // the skills the phone may call with /name (ISSUE-073)
-            v["slash"] = json!(crate::skills::slash_list(&st.db.lock()));
-            phone_feed(&mut v);
-            let sessions: String = st.rt.lock().sessions.values().map(|s| format!("{}:{}:{}:{};", s.idea_id, s.status, s.feed.last().map(|f| f.ts).unwrap_or(0), s.ai)).collect();
-            let sig = format!(
-                "{}|{}|{}|{}|{}|{}",
-                v["decision"]["code"], v["current"]["run_id"], v["paused"], log.last().cloned().unwrap_or_default(), v["open_questions"], sessions
-            );
+            let (v, sig) = live_value(&st);
             if sig != st.rt.lock().live_sig {
                 st.rt.lock().live_sig = sig;
-                v["ts"] = json!(now);
-                v["machine"] = json!(machine());
                 write_if_changed(&dir.join("state").join("live.json"), &serde_json::to_string_pretty(&v)?)?;
                 if git_mode {
                     if let Err(e) = git_push(&dir) {
@@ -575,7 +584,9 @@ pub fn tick(app: &AppHandle) -> Result<()> {
             .unwrap_or(0);
         if stamp > last_pub {
             restore_state(&st.db.lock(), &dir, true)?;
-            mirror(&dir.join("workspace").join("ideas"), &st.ws.join("ideas"))?;
+            for area in crate::workspace::AREAS {
+                mirror(&dir.join("workspace").join(area), &st.ws.join(area))?;
+            }
             mirror(&dir.join("workspace").join("knowledge"), &st.ws.join("knowledge"))?;
             st.rt.lock().sync_published = stamp;
         }
@@ -588,6 +599,29 @@ pub fn tick(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// What the phone shows live (the bot now, chats, questions…) and a signature that changes whenever any of it does.
+/// Written to `state/live.json` for GitHub, and handed straight to a phone on the home network (lan.rs).
+pub fn live_value(st: &AppState) -> (Value, String) {
+    let mut v = crate::scheduler::state_json(st);
+    let log: Vec<String> = st.rt.lock().live_log.iter().rev().take(25).rev().cloned().collect();
+    v["live_log"] = json!(log);
+    v["open_questions"] = json!(db::questions(&st.db.lock(), None, true).map(|q| q.len()).unwrap_or(0));
+    // the skills the phone may call with /name (ISSUE-073)
+    v["slash"] = json!(crate::skills::slash_list(&st.db.lock()));
+    phone_feed(&mut v);
+    let sessions: String = st.rt.lock().sessions.values().map(|s| format!("{}:{}:{}:{};", s.idea_id, s.status, s.feed.last().map(|f| f.ts).unwrap_or(0), s.ai)).collect();
+    let sig = format!(
+        "{}|{}|{}|{}|{}|{}",
+        v["decision"]["code"], v["current"]["run_id"], v["paused"], log.last().cloned().unwrap_or_default(), v["open_questions"], sessions
+    );
+    v["ts"] = json!(db::now());
+    v["machine"] = json!(machine());
+    // where a paired phone finds this PC directly — read through GitHub too, so a phone outside learns a new address
+    // (ISSUE-266); the key never goes here
+    v["lan"] = crate::lan::advert(st);
+    (v, sig)
+}
+
 /// Make this machine the leader: restore the latest published state and claim the role.
 pub fn takeover(app: &AppHandle) -> Result<()> {
     let st = app.state::<AppState>();
@@ -597,7 +631,9 @@ pub fn takeover(app: &AppHandle) -> Result<()> {
     }
     if dir.join("state").join("ideas.json").exists() {
         restore_state(&st.db.lock(), &dir, true)?;
-        mirror(&dir.join("workspace").join("ideas"), &st.ws.join("ideas"))?;
+        for area in crate::workspace::AREAS {
+            mirror(&dir.join("workspace").join(area), &st.ws.join(area))?;
+        }
         mirror(&dir.join("workspace").join("knowledge"), &st.ws.join("knowledge"))?;
     }
     write_leader(&dir)?;

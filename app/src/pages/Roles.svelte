@@ -10,6 +10,7 @@
   import IconPick from "../components/IconPick.svelte";
   import Personas from "../components/Personas.svelte";
   import PersonaAvatar from "../components/PersonaAvatar.svelte";
+  import IdeaAi from "../components/IdeaAi.svelte";
   import { toast } from "../lib/store.svelte.js";
   import { ask } from "../lib/dialog.svelte.js";
 
@@ -68,6 +69,71 @@
       await load();
     } catch (e) { toast(String(e), "err"); }
   }
+  // ---- "let the AI build the team" (team_gen.rs, ISSUE-179/180): a short talk about the team (the AI may ask what
+  // it is for), then a proposal to look at, saved only on "create". Anything not about building a team is refused.
+  const freshGen = () => ({ text: "", busy: false, error: "", proposal: null, saving: false, chat: [] });
+  let gen = $state(freshGen());
+  // which AI the team designer runs on, and whether it is on at all (team_gen.rs Settings, ISSUE-181)
+  let tb = $state({ enabled: true, account: "", model: "", effort: "" });
+  let tbAi = $state({ account: "", model: "", effort: "" });
+  let lastUsed = $state("");
+  onMount(() => api.teamBuilderGet().then((r) => { tb = r; tbAi = { account: r.account, model: r.model, effort: r.effort }; }).catch(() => {}));
+  async function saveTb(patch) {
+    try {
+      tb = await api.teamBuilderSet({ ...$state.snapshot(tb), ...patch });
+    } catch (e) { toast(String(e), "err"); }
+  }
+  const GEN_EXAMPLES = [
+    "อยากได้ทีม graphic designer ที่เก่งออกแบบโลโก้ top 5 ของโลกมาเป็นทีม ชื่อ บ้า, บี้, โบ้, เบ๊, บอม ทุกคนมีสไตล์คนละแบบ เลียนแบบสไตล์ศิลปินจริงได้ยิ่งดี",
+    "ทีมทำคอนเทนต์ TikTok 4 คน: คนคิดไอเดีย คนเขียนบท คนตัดต่อ และคนวิเคราะห์ยอดวิว",
+    "ทีมรีวิวโค้ด 3 คน สายความปลอดภัย สายประสิทธิภาพ และสายอ่านง่าย พูดตรงๆ ไม่อ้อม",
+  ];
+  // answer = a choice tapped (else the box); again = the same conversation once more, for another proposal
+  async function generate(answer = null, again = false) {
+    const t = (answer ?? gen.text).trim();
+    if (gen.busy || (!t && !again)) return;
+    const chat = again ? gen.chat : [...gen.chat, { who: "owner", text: t }];
+    gen.busy = true;
+    gen.error = "";
+    gen.proposal = null;
+    try {
+      // refused messages never go back to the AI, so a refused attempt cannot ride along in a later turn
+      const r = await api.teamGenerate(chat.filter((m) => !m.refused).map(({ who, text }) => ({ who, text })));
+      if (r.used) lastUsed = r.used;
+      if (r.note) toast(r.note, "ok", 6000);
+      if (r.kind === "team") {
+        gen.chat = chat;
+        gen.proposal = r;
+      } else if (r.kind === "ask") {
+        gen.chat = [...chat, { who: "ai", text: r.text, options: r.options ?? [] }];
+      } else {
+        gen.chat = [...gen.chat, ...(again ? [] : [{ who: "owner", text: t, refused: true }]), { who: "ai", text: r.text, refused: true }];
+      }
+      gen.text = "";
+    } catch (e) {
+      gen.error = String(e);
+    } finally {
+      gen.busy = false;
+    }
+  }
+  const lastAsk = $derived.by(() => { const m = gen.chat[gen.chat.length - 1]; return m?.who === "ai" && !m.refused ? m : null; });
+  function dropGenMember(i) {
+    gen.proposal.members = gen.proposal.members.filter((_, j) => j !== i);
+  }
+  async function saveGenerated() {
+    gen.saving = true;
+    try {
+      const t = await api.teamGenerateSave($state.snapshot(gen.proposal));
+      toast(`สร้างทีม “${t.name}” พร้อมสมาชิก ${t.members.length} คนแล้ว — เลือกทีมนี้ที่ “ใครทำ” ตอนจดไอเดีย หรือในหน้าไอเดีย · แก้สมาชิกหรือบุคลิกได้ที่แท็บบทบาทและตัวละคร`, "ok", 7000);
+      gen = freshGen();
+      await load();
+    } catch (e) {
+      toast(String(e), "err");
+    } finally {
+      gen.saving = false;
+    }
+  }
+
   function toggleMember(slug) {
     editTeam.members = editTeam.members.includes(slug) ? editTeam.members.filter((m) => m !== slug) : [...editTeam.members, slug];
   }
@@ -212,6 +278,71 @@
   {#if tab === "teams"}
     <div class="row wrap">
       <button class="primary" onclick={() => (editTeam = blankTeam())}><Icon name="plus" /> สร้างทีม</button>
+    </div>
+    <!-- the AI designs a team from one line; it does nothing else (team_gen.rs) -->
+    <div class="card gen" class:off={!tb.enabled}>
+      <div class="row">
+        <b class="grow"><Icon name="sparkle" /> ให้ AI จัดทีมให้</b>
+        <label class="small tbswitch" title="ปิดแล้วกล่องนี้จะย่อ และแอปจะไม่เรียก AI สำหรับจัดทีมเลย">
+          <input type="checkbox" checked={tb.enabled} onchange={(e) => saveTb({ enabled: e.currentTarget.checked })} /> {tb.enabled ? "เปิดอยู่" : "ปิดอยู่"}
+        </label>
+      </div>
+      {#if tb.enabled}
+      <IdeaAi bind:value={tbAi} backups={false} title="AI ที่ใช้จัดทีม" autoNote="ถ้าไม่เลือก ใช้บัญชีแรกที่ใช้ได้ (โมเดลระดับกลาง ความลึกต่ำ) และใช้โควต้าของบัญชีนั้น"
+        onchange={(v) => saveTb({ account: v.account, model: v.model, effort: v.effort })} />
+      <span class="muted small">บอกว่าอยากได้ทีมแนวไหน สมาชิกกี่คน ชื่ออะไร แต่ละคนเก่งอะไรหรือสไตล์แบบไหน — AI จะเสนอสมาชิก หน้าที่ และบุคลิกให้ดูก่อน กดสร้างแล้วถึงจะบันทึก · ช่องนี้รับเฉพาะเรื่องจัดทีม AI</span>
+      {#if gen.chat.length}
+        <div class="thread">
+          {#each gen.chat as m, i (i)}
+            <div class="msg {m.who}" class:refused={m.refused}><span class="who">{m.who === "ai" ? "AI จัดทีม" : "คุณ"}</span><span class="t">{m.text}</span></div>
+          {/each}
+          {#if lastAsk?.options?.length && !gen.busy}
+            <div class="row wrap">{#each lastAsk.options as o (o)}<button type="button" class="chip small ex" onclick={() => generate(o)}>{o}</button>{/each}</div>
+          {/if}
+        </div>
+      {/if}
+      <textarea rows={gen.chat.length ? 2 : 3} bind:value={gen.text} maxlength="2000" disabled={gen.busy}
+        placeholder={lastAsk ? "ตอบคำถามของ AI หรือเล่าเพิ่ม…" : "เช่น อยากได้ทีม graphic designer เก่งออกแบบโลโก้ 5 คน ชื่อ บ้า บี้ โบ้ เบ๊ บอม แต่ละคนสไตล์ไม่เหมือนกัน"}
+        onkeydown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) generate(); }}></textarea>
+      <div class="row wrap">
+        {#if !gen.text.trim() && !gen.chat.length}{#each GEN_EXAMPLES as ex (ex)}<button type="button" class="chip small ex" onclick={() => (gen.text = ex)} title={ex}>{ex.length > 46 ? ex.slice(0, 46) + "…" : ex}</button>{/each}{/if}
+        <span class="grow"></span>
+        {#if gen.chat.length && !gen.busy}<button type="button" class="ghost small" onclick={() => (gen = freshGen())}>เริ่มใหม่</button>{/if}
+        {#if gen.proposal && !gen.busy && !gen.text.trim()}<button type="button" class="ghost" onclick={() => generate(null, true)}>ขอแบบใหม่</button>{/if}
+        <button class="primary" disabled={gen.busy || !gen.text.trim()} onclick={() => generate()}><Icon name="sparkle" /> {gen.busy ? "AI กำลังคิด… (ราว 1–3 นาที)" : gen.chat.length ? "ส่ง" : "ให้ AI จัดทีม"}</button>
+      </div>
+      {#if gen.error}<div class="generr small">{gen.error}</div>{/if}
+      {#if lastUsed}<div class="faint small">คำตอบล่าสุดใช้: {lastUsed}</div>{/if}
+      {#if gen.proposal}
+        {@const t = gen.proposal.team}
+        <div class="proposal">
+          <div class="row"><b class="grow"><RoleIcon emoji={t.emoji} words={t.name} /> {t.name}</b><span class="faint small">{gen.proposal.members.length} คน</span></div>
+          {#if t.description}<div class="muted small">{t.description}</div>{/if}
+          <div class="gmembers">
+            {#each gen.proposal.members as m, i (m.name)}
+              <div class="gm">
+                <PersonaAvatar look={m.persona.look} size={52} />
+                <div class="grow">
+                  <div class="row"><b class="grow">{m.name}</b>{#if gen.proposal.members.length > 1}<button type="button" class="ghost small" onclick={() => dropGenMember(i)} title="เอาคนนี้ออกจากทีม">✕</button>{/if}</div>
+                  <div class="small">{m.title}</div>
+                  {#if m.description}<div class="muted small">{m.description}</div>{/if}
+                  {#if m.inspired_by}<div class="faint small">แรงบันดาลใจ: {m.inspired_by}</div>{/if}
+                  {#if m.account}<div class="small"><span class="chip small">เล่นโดย {accounts.find((a) => a.id === m.account)?.label || m.account}</span></div>{/if}
+                  {#if m.persona.catchphrase}<div class="small quote">“{m.persona.catchphrase}”</div>{/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+          <div class="row wrap">
+            <span class="faint small grow">ได้แรงบันดาลใจจากสไตล์ศิลปินจริงได้ แต่สมาชิกไม่แอบอ้างเป็นตัวจริง และไม่ลอกผลงานหรือโลโก้ของเขา</span>
+            <button type="button" class="ghost" onclick={() => (gen.proposal = null)}>ยกเลิก</button>
+            <button class="primary" disabled={gen.saving} onclick={saveGenerated}><Icon name="check" /> สร้างทีมนี้</button>
+          </div>
+        </div>
+      {/if}
+      {:else}
+        <span class="faint small">ปิดอยู่ — แอปจะไม่เรียก AI สำหรับจัดทีม · ติ๊ก “เปิด” เมื่ออยากใช้</span>
+      {/if}
     </div>
     <!-- ready-made teams come with their members (starter_roles.rs): one press = a working team to try -->
     <h3 class="presethead">ทีมสำเร็จรูป — ติดตั้งพร้อมสมาชิก ลองใช้ได้ทันที</h3>
@@ -509,4 +640,20 @@
   .preset { display: flex; flex-direction: column; gap: 8px; }
   .preset .members { gap: 4px; }
   .preset button { align-self: flex-start; margin-top: auto; }
+  .gen { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 4px; border-color: var(--teal); }
+  .gen.off { border-color: var(--line); }
+  .tbswitch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+  .gen textarea { width: 100%; resize: vertical; line-height: 1.5; }
+  .gen .ex { cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .generr { border: 1px solid var(--amber); background: var(--amber-bg); border-radius: 8px; padding: 6px 10px; }
+  .proposal { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .gmembers { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+  .gm { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  .gm .quote { color: var(--teal); }
+  .thread { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; padding: 8px; background: var(--bg); border-radius: 8px; font-size: 13px; }
+  .msg { display: flex; gap: 8px; line-height: 1.5; }
+  .msg .who { flex: none; font-weight: 600; color: var(--text-2); min-width: 4.5em; }
+  .msg.ai .t { color: var(--teal); }
+  .msg.refused .t { color: var(--amber); }
+  .msg .t { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

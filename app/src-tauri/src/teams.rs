@@ -139,7 +139,7 @@ pub fn write(root: &Path, t: &Team) -> R<()> {
     std::fs::write(dir(root).join(format!("{}.md", t.slug)), head(t, false)).map_err(|e| e.to_string())
 }
 
-fn free_slug(root: &Path, want: &str) -> String {
+pub(crate) fn free_slug(root: &Path, want: &str) -> String {
     let base = { let s = slugify(want); if s.is_empty() { "team".to_string() } else { s.chars().take(56).collect() } };
     let mut s = base.clone();
     let mut n = 2;

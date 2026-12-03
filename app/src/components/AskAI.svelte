@@ -5,6 +5,7 @@
 
 <script>
   import FeedText from "./FeedText.svelte";
+  import { fmtDate, fmtTime, fmtDateTime } from "../lib/datefmt.svelte.js";
   import { autogrow } from "../lib/autogrow.js";
   import { codebox } from "../lib/codebox.js";
   import Icon from "./Icon.svelte";
@@ -36,12 +37,14 @@
   $effect(() => {
     api.accounts().then((r) => (accts = r?.accounts ?? [])).catch(() => {});
   });
+  const s = $derived((store.state?.sessions ?? []).find((x) => x.idea_id === id));
   // automatic = the AI set for this idea, if any (the backend resolves it the same way)
   const acct = $derived(accts.find((a) => a.id === (ai.account || store.state?.idea_ai?.[id]?.account)));
-  const agent = $derived(acct?.kind ?? "");
+  // no account chosen: the open chat's own program (it said "Claude" for a chat running on Gemini, ISSUE-207)
+  const agent = $derived(acct?.kind ?? s?.agent ?? "");
   // the button names the account (OpenRouter), and the program only when it differs (OpenRouter runs through OpenCode)
   const sendTo = $derived.by(() => {
-    if (!picked || (picked.id === "claude" && !acct)) return "AI";
+    if (!picked || (!acct && !s?.agent)) return "AI";
     const prog = picked.label.split(" ")[0];
     const name = acct ? acct.label || acct.id : prog;
     return name.toLowerCase() === prog.toLowerCase() ? name : `${name} (ผ่าน ${prog})`;
@@ -64,7 +67,6 @@
   const agents = $derived(store.state?.agents ?? []);
   const picked = $derived(agents.find((a) => a.id === agent) ?? agents[0]);
 
-  const s = $derived((store.state?.sessions ?? []).find((x) => x.idea_id === id));
   // the Codex conversation of this idea: the same one can be opened in Codex itself (`codex resume`)
   let cthread = $state(null);
   $effect(() => {
@@ -238,7 +240,7 @@
       toast(String(e), "err");
     }
   }
-  const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString(locale(ui.lang), { hour: "2-digit", minute: "2-digit" });
+  const hhmm = (ts) => fmtTime(ts);
   const kind = (t) => (t.startsWith("💬") ? "say" : t.startsWith("🙋") ? "me" : t.startsWith("✅") || t.startsWith("📝") ? "done" : t.startsWith("⚠️") ? "warn" : "step");
 </script>
 
@@ -322,7 +324,7 @@
       <button class="primary send" onclick={() => send()} disabled={sending || (!text.trim() && !staged.length)}>{sending ? "กำลังส่ง…" : editing ? `ส่งแทนอันเดิม` : `ส่งให้ ${sendTo}`}</button>
     </div>
   </div>
-  <div class="aiwrap"><IdeaAi bind:value={ai} backups={false} title="AI สำหรับแชตนี้" autoNote="ถ้าไม่เลือก ใช้ AI/โมเดลที่ตั้งไว้ให้ไอเดียนี้ ไม่ก็ค่าเริ่มต้นของ Claude" /></div>
+  <div class="aiwrap"><IdeaAi bind:value={ai} backups={false} title="AI สำหรับแชตนี้" autoNote="ถ้าไม่เลือก ใช้ AI ที่ตั้งไว้ให้ไอเดียนี้ ไม่ก็บัญชีที่โควต้ายังเหลือมากที่สุด (ข้ามบัญชีที่ใกล้เต็ม) — ถ้าบัญชีของแชตใกล้เต็มระหว่างคุย จะสลับไปบัญชีอื่นให้เอง" /></div>
   <div class="hint small faint">
     {#if !picked}ยังไม่พบ AI ในเครื่องนี้ — ติดตั้งอย่างใดอย่างหนึ่งแล้วกลับมาใหม่
     {:else if picked.id === "codex"}คุยกับ Codex ตรงนี้ได้เลย — แต่ละข้อความรัน Codex ต่อจากบทสนทนาเดิมในโฟลเดอร์ของ Idea #{id} (ดูมือถือ/แอป Claude ไม่ได้) · Ctrl+Enter ส่ง · บอทกลางคืนจะเว้นไอเดียนี้ระหว่างเปิด
@@ -330,6 +332,7 @@
     {:else if picked.via === "orca"}{picked.hint} — แอปจะ commit เก็บไว้ก่อน แล้วเปิดใน Orca บน repo ของ Idea #{id} · ผลสรุปจะกลับมาที่ไอเดียเมื่อเสร็จ
     {:else if picked.via === "terminal"}{picked.hint} — แอปจะ commit เก็บไว้ก่อน แล้วเปิดหน้าต่าง terminal ใหม่ในโฟลเดอร์ของ Idea #{id} ให้ AI อ่านคำสั่งจาก HANDOFF.md
     {:else if s}ส่งเข้า session เดิม <b>{s.name}</b> · เปิดดู/คุยต่อในแอป Claude ได้ · Ctrl+Enter ส่ง
+    {:else if !acct}อัตโนมัติ: ใช้ AI ตัวเดิมที่คุยกับไอเดียนี้ล่าสุด (ถ้าโควต้ายังพอ) ไม่ก็บัญชีที่โควต้าเหลือมากที่สุด · Ctrl+Enter ส่ง · บอทกลางคืนจะเว้นไอเดียนี้ระหว่างเปิด
     {:else}จะเปิด session “Idea#{id} : …” ให้ (คุยต่อจากครั้งก่อน ถ้าเคยเปิด) · ดูในแอป Claude บนมือถือได้ด้วย · บอทกลางคืนจะเว้นไอเดียนี้ระหว่างเปิด{/if}
   </div>
 

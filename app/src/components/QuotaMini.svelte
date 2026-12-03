@@ -4,6 +4,7 @@
   import Icon from "./Icon.svelte";
   import { store } from "../lib/store.svelte.js";
   import { pct } from "../lib/api.js";
+  import { words } from "../lib/quota.js";
 
   const read = () => { try { return JSON.parse(localStorage.getItem("quotaMini")) || null; } catch { return null; } };
   let view = $state(read() || { mode: "auto", one: "", many: [] });
@@ -23,6 +24,11 @@
   const curLabel = $derived(one ? one.label || one.id : accts.find((a) => a.active)?.label);
   const many = $derived(accts.filter((a) => !view.many.length || view.many.includes(a.id)));
   const R = 13, C = 2 * Math.PI * R;
+  // an account with no weekly quota read (pay-as-you-go, daily limit, Codex before its first run) shows words, not a
+  // made-up percent (ISSUE-193)
+  const qOf = (a) => (s?.quota ?? []).find((q) => q.id === a?.id);
+  const noWeek = (a) => { const q = qOf(a); return !!q && !q.window; };
+  const oneAcct = $derived(one ?? accts.find((a) => a.active));
   function toggleMany(id) {
     view.many = view.many.includes(id) ? view.many.filter((x) => x !== id) : [...view.many, id];
     keep();
@@ -38,6 +44,15 @@
     {#if view.mode === "many" && accts.length}
       {#each many as a (a.id)}
         {@const w = weekOf(a)}
+        {#if noWeek(a)}
+          <div class="acct" title={words(qOf(a))}>
+            <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r={R} fill="none" stroke="var(--bg-2)" stroke-width="4" stroke-dasharray="3 3" /></svg>
+            <div class="an">
+              <div class="small nm"><span class="ellipsis">{a.label || a.id}</span>{#if a.active}<span class="now" title="บอทใช้บัญชีนี้อยู่">● บอทใช้อยู่</span>{/if}</div>
+              <div class="faint tiny ellipsis">{words(qOf(a))}</div>
+            </div>
+          </div>
+        {:else}
         <div class="acct" title="{a.label || a.id} — สัปดาห์ {pct(w)} · 5 ชม. {pct(fiveOf(a))}">
           <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
             <circle cx="16" cy="16" r={R} fill="none" stroke="var(--bg-2)" stroke-width="4" />
@@ -49,7 +64,10 @@
             <div class="faint tiny">{pct(w)} · 5 ชม. {pct(fiveOf(a))}</div>
           </div>
         </div>
+        {/if}
       {/each}
+    {:else if noWeek(oneAcct)}
+      <div class="small muted">{words(qOf(oneAcct))}</div>
     {:else}
       <div class="row small"><span class="muted grow" title="โควต้า AI ที่ใช้ไปแล้ว — ไม่ใช่ความคืบหน้าของไอเดีย (ความคืบหน้าดูที่การ์ดไอเดียและหน้า เช้านี้)">โควต้าสัปดาห์</span><b>{pct(d.week_pct)}</b></div>
       <div class="bar"><i style="width:{Math.min(100, d.week_pct)}%"></i><i class="res" style="width:{Math.min(100 - d.week_pct, d.reserve ?? 0)}%"></i></div>

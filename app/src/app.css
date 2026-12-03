@@ -155,3 +155,6 @@ body.capture-body { background: transparent; }
 .cb-block::before { content: ""; position: absolute; inset: 2px -8px; z-index: -1; background: rgba(127, 127, 127, 0.08); border: 1px solid rgba(127, 127, 127, 0.2); border-radius: 8px; }
 .cb-fence, .cb-tick { visibility: hidden; }
 .cb-inline { background: rgba(127, 127, 127, 0.16); border-radius: 4px; }
+
+/* headings that are one long word (a pasted path or URL) wrap instead of running off the page (ISSUE-246) */
+h1, h2, h3 { overflow-wrap: anywhere; }

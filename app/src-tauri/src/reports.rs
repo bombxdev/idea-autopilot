@@ -58,10 +58,21 @@ pub fn make_digest(st: &AppState) -> Result<Value> {
     if open_q > 0 {
         parts.push(format!("{open_q} คำถามรอคุณ"));
     }
+    // what the bot used on each account (ISSUE-193): one number of one account meant nothing with several
+    let by_acct: Vec<(String, f64)> = crate::accounts::usable(&c)
+        .iter()
+        .map(|a| (a.title(), crate::quota_parts::split_since(&c, &a.id, since).1))
+        .filter(|(_, b)| *b >= 0.5)
+        .collect();
+    let used = if by_acct.is_empty() {
+        format!("บอทใช้ไป {:.0}% ของสัปดาห์", bot)
+    } else {
+        format!("บอทใช้ {}", by_acct.iter().map(|(n, b)| format!("{n} {b:.0}%")).collect::<Vec<_>>().join(", "))
+    };
     let headline = if parts.is_empty() {
         "เมื่อคืนไม่มีงานใหม่ — ลองจดไอเดียทิ้งไว้สักอัน".to_string()
     } else {
-        format!("{} · บอทใช้ไป {:.0}% ของสัปดาห์", parts.join(" · "), bot)
+        format!("{} · {used}", parts.join(" · "))
     };
     let body = json!({
         "since": since,

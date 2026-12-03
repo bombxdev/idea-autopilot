@@ -1,0 +1,62 @@
+[
+  {
+    "id": "R013",
+    "category": "motion",
+    "name": "Walk cycle",
+    "condition": "character walks",
+    "action": "alternate planted feet and shift weight; match root speed to stride",
+    "positive_example": "foot stays fixed during stance",
+    "negative_example": "foot slides on floor",
+    "acceptance": "stance drift within configured tolerance",
+    "source_ids": [
+      "S06"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R014",
+    "category": "motion",
+    "name": "Jump",
+    "condition": "character jumps",
+    "action": "prepare, launch, airborne, land, recover; ground contact constraints",
+    "positive_example": "land on floor then settle",
+    "negative_example": "teleport to ground",
+    "acceptance": "ordered phases and no ground penetration",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R015",
+    "category": "motion",
+    "name": "Reach and grasp",
+    "condition": "object interaction",
+    "action": "align hand with target then attach at contact and release explicitly",
+    "positive_example": "cup follows hand after grasp",
+    "negative_example": "cup follows before touch",
+    "acceptance": "attachment begins at contact",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R016",
+    "category": "motion",
+    "name": "Idle and reaction",
+    "condition": "character is waiting",
+    "action": "small breathing and gaze shifts; react after stimulus",
+    "positive_example": "looks toward falling object",
+    "negative_example": "reacts before unseen event",
+    "acceptance": "reaction causally follows stimulus",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  }
+]

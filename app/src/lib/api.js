@@ -1,4 +1,5 @@
-import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke, convertFileSrc } from "@tauri-apps/api/core";
+import { fmtTime } from "./datefmt.svelte.js";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import { mockInvoke } from "./mock.js";
 import { ui } from "./uilang.svelte.js";
@@ -9,13 +10,17 @@ const inTauri = typeof window !== "undefined" && !!window.__TAURI_INTERNALS__;
 const invoke = inTauri ? tauriInvoke : mockInvoke;
 const listen = inTauri ? tauriListen : async () => () => {};
 
+/** A file of a picture / video job as a URL the window can show and stream (asset protocol, ISSUE-194). The preview
+ *  in a plain browser gets sample URLs from the mock instead. */
+export const fileSrc = (path) => (!path ? "" : inTauri ? convertFileSrc(path) : path);
+
 /** a narrated step (not the AI talking): old "›" lines or emoji-led lines except 💬 */
 export const isStep = (l) => l.startsWith("›") || (/^\p{Extended_Pictographic}/u.test(l) && !l.startsWith("💬"));
 
 export const api = {
   state: () => invoke("get_state"),
   ideas: () => invoke("list_ideas"),
-  addIdea: (text, attachments = [], ai = null, scope = null) => invoke("add_idea", { text, scope, attachments: attachments.length ? attachments : null, ai: ai && (ai.account || ai.model || ai.effort || ai.team) ? { account: ai.account || "", model: ai.model || "", effort: ai.effort || "", skills: [], team: ai.team || "" } : null }),
+  addIdea: (text, attachments = [], ai = null, scope = null, media = null) => invoke("add_idea", { text, scope, media, attachments: attachments.length ? attachments : null, ai: ai && (ai.account || ai.model || ai.effort || ai.team) ? { account: ai.account || "", model: ai.model || "", effort: ai.effort || "", skills: [], team: ai.team || "" } : null }),
   ideaScopeSet: (id, scope) => invoke("idea_scope_set", { id, scope }),
   ideaTeamSet: (id, team) => invoke("idea_team_set", { id, team }),
   ideaAiSet: (id, account, model, effort, backups) => invoke("idea_ai_set", { id, account: account || null, model: model || null, effort: effort || null, backups: backups ?? null }),
@@ -75,6 +80,8 @@ export const api = {
   switchCopy: () => invoke("switch_copy"),
   testProvider: (provider) => invoke("test_provider", { provider: provider ?? null }),
   syncStatus: () => invoke("sync_status"),
+  phoneLink: () => invoke("phone_link"),
+  phoneLinkReset: () => invoke("phone_link_reset"),
   takeover: () => invoke("takeover"),
   showMain: (idea) => invoke("show_main", { idea: idea ?? null }),
   skills: () => invoke("skills_list"),
@@ -88,6 +95,10 @@ export const api = {
   teamSave: (team) => invoke("team_save", { team }),
   teamDelete: (slug) => invoke("team_delete", { slug }),
   teamPreset: (key) => invoke("team_preset", { key }),
+  teamGenerate: (chat) => invoke("team_generate", { chat }),
+  teamBuilderGet: () => invoke("team_builder_get"),
+  teamBuilderSet: (settings) => invoke("team_builder_set", { settings }),
+  teamGenerateSave: (proposal) => invoke("team_generate_save", { proposal }),
   teamSuggest: (text) => invoke("team_suggest", { text }),
   teamExport: (slug, withPersona, save) => invoke("team_export", { slug, withPersona, save }),
   teamCheckText: (text) => invoke("team_check_text", { text }),
@@ -134,6 +145,28 @@ export const api = {
   cliInstallCommand: (kind) => invoke("cli_install_command", { kind }),
   cliInstallStart: (kind, registry = null) => invoke("cli_install_start", { kind, registry }),
   cliInstallStatus: () => invoke("cli_install_status"),
+  cliUpdates: () => invoke("cli_updates"),
+  cliUpdatesCheck: () => invoke("cli_updates_check"),
+  cliUpdateStart: (kinds, registry = null) => invoke("cli_update_start", { kinds, registry }),
+  mediaStatus: () => invoke("media_status"),
+  mediaKey: (id, key) => invoke("media_key", { id, key }),
+  mediaTest: (prompt) => invoke("media_test", { prompt }),
+  accountOwnerUseSet: (id, mine) => invoke("account_owner_use_set", { id, mine }),
+  accountReserveSet: (id, pct) => invoke("account_reserve_set", { id, pct }),
+  superStatus: () => invoke("super_status"),
+  superAct: (id, action) => invoke("super_act", { id, action }),
+  mediaChoices: (team = "") => invoke("media_choices", { team }),
+  mediaHistory: (id) => invoke("media_history", { id }),
+  mediaList: (id) => invoke("media_list", { id }),
+  mediaGallery: () => invoke("media_gallery"),
+  mediaDelete: (id, name) => invoke("media_delete", { id, name }),
+  mediaAdopt: (id, kind) => invoke("media_adopt", { id, kind }),
+  // the story-video steps (ISSUE-262): storyboard view, approve, change in one line, auto-approve
+  filmFlow: (id) => invoke("film_flow", { id }),
+  filmApprove: (id) => invoke("film_flow_approve", { id }),
+  filmChange: (id, text) => invoke("film_flow_change", { id, text }),
+  filmAuto: (on) => invoke("film_flow_auto", { on }),
+  ideaImage: (id, path) => invoke("idea_image", { id, path }),
   videoAddonStatus: () => invoke("video_addon_status"),
   videoAddonInstall: (part) => invoke("video_addon_install", { part }),
   videoAddonRemove: (part) => invoke("video_addon_remove", { part }),
@@ -199,7 +232,7 @@ export function clock(ts) {
   if (!ts) return "—";
   const d = new Date(ts * 1000);
   const day = d.toLocaleDateString(locale(ui.lang), { weekday: "short" });
-  return `${day} ${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+  return `${day} ${fmtTime(d)}`;
 }
 
 // ---- day dividers for time lists (chat feed, run history): ISSUE-075 ----
@@ -232,8 +265,15 @@ export function dayBreak(list, i, tsOf = (x) => x.ts) {
   return prev && dayKey(prev) === dayKey(ts) ? "" : dayName(ts);
 }
 /** "14:05" */
+/** A picture tokens (ISSUE-211): 12.3k or 1.2M, else the reason there is no number (tokens_note). */
+export function picTokens(m) {
+  const n = Number(m?.tokens) || 0;
+  if (n > 0) return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n);
+  return m?.tokens_note || "";
+}
+
 export function hm(ts) {
-  return ts ? new Date(ts * 1000).toLocaleTimeString(locale(ui.lang), { hour: "2-digit", minute: "2-digit" }) : "—";
+  return ts ? fmtTime(ts) : "—";
 }
 
 export function pct(v, d = 0) {

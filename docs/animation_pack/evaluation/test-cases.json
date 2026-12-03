@@ -1,0 +1,392 @@
+[
+  {
+    "id": "T001",
+    "rule_id": "R001",
+    "positive": "ball flattens then rebounds",
+    "negative": "ball remains flattened",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "shape recovers and volume proxy stays bounded",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T002",
+    "rule_id": "R002",
+    "positive": "bend before jump",
+    "negative": "idle instantly becomes airborne",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "preparation precedes action",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T003",
+    "rule_id": "R003",
+    "positive": "hand holding key separated from body",
+    "negative": "key hidden behind torso",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "focal action visible",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T004",
+    "rule_id": "R004",
+    "positive": "jump has takeoff and landing",
+    "negative": "random intermediate poses",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "key poses ordered",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T005",
+    "rule_id": "R005",
+    "positive": "scarf settles after halt",
+    "negative": "scarf freezes instantly",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "dependent motion decays",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T006",
+    "rule_id": "R006",
+    "positive": "gentle reach accelerates then slows",
+    "negative": "robotic constant speed for gentle reach",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "velocity transition appropriate",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T007",
+    "rule_id": "R007",
+    "positive": "hand swings on shoulder arc",
+    "negative": "hand moves through torso",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "path respects reach",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T008",
+    "rule_id": "R008",
+    "positive": "walking with small arm swing",
+    "negative": "large unrelated dance during dialogue",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "primary action remains clear",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T009",
+    "rule_id": "R009",
+    "positive": "heavy box lifts slowly",
+    "negative": "heavy and light objects identical timing",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "timing supports intent",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T010",
+    "rule_id": "R010",
+    "positive": "wide eyes at reveal",
+    "negative": "face becomes unrelated character",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "identity preserved",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T011",
+    "rule_id": "R011",
+    "positive": "feet support leaning body",
+    "negative": "body changes size randomly",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "rig proportions consistent",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T012",
+    "rule_id": "R012",
+    "positive": "clear asymmetric silhouette",
+    "negative": "unreadable tangled silhouette",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "reviewer recognizes intent",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T013",
+    "rule_id": "R013",
+    "positive": "foot stays fixed during stance",
+    "negative": "foot slides on floor",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "stance drift within configured tolerance",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T014",
+    "rule_id": "R014",
+    "positive": "land on floor then settle",
+    "negative": "teleport to ground",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "ordered phases and no ground penetration",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T015",
+    "rule_id": "R015",
+    "positive": "cup follows hand after grasp",
+    "negative": "cup follows before touch",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "attachment begins at contact",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T016",
+    "rule_id": "R016",
+    "positive": "looks toward falling object",
+    "negative": "reacts before unseen event",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "reaction causally follows stimulus",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T017",
+    "rule_id": "R017",
+    "positive": "cup rests on table",
+    "negative": "cup floats above table",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "support and depth constraints pass",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T018",
+    "rule_id": "R018",
+    "positive": "clue clear against plain wall",
+    "negative": "clue buried in clutter",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "focus legibility reviewed",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T019",
+    "rule_id": "R019",
+    "positive": "face and captions avoid UI",
+    "negative": "ending cropped by UI",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "safe bounds pass",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T020",
+    "rule_id": "R020",
+    "positive": "speakers face each other",
+    "negative": "both face away without intent",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "gaze and occlusion reviewed",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T021",
+    "rule_id": "R021",
+    "positive": "wide then insert of clue",
+    "negative": "random zoom hides action",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "shot has narrative purpose",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T022",
+    "rule_id": "R022",
+    "positive": "consistent shot reverse shot",
+    "negative": "unmotivated left-right flip",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "axis consistency checked",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T023",
+    "rule_id": "R023",
+    "positive": "push in on recognition",
+    "negative": "continuous zoom on idle scene",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "motion purpose declared",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T024",
+    "rule_id": "R024",
+    "positive": "held cup remains held",
+    "negative": "cup vanishes between cuts",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "state continuity passes",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T025",
+    "rule_id": "R025",
+    "positive": "reaction shot has clear duration",
+    "negative": "shot has no action or purpose",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "all required fields present",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T026",
+    "rule_id": "R026",
+    "positive": "robot wants to return key but door locks",
+    "negative": "unrelated random events",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "goal and obstacle identifiable",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T027",
+    "rule_id": "R027",
+    "positive": "failed attempt forces new approach",
+    "negative": "setback unrelated to objective",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "each beat has consequence",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T028",
+    "rule_id": "R028",
+    "positive": "mysterious moving box",
+    "negative": "long unrelated introduction",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "opening relates to payoff",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T029",
+    "rule_id": "R029",
+    "positive": "chasing robot returns lost lunch",
+    "negative": "unrelated alien appears at end",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "reveal reinterprets earlier evidence",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T030",
+    "rule_id": "R030",
+    "positive": "three attempts with surprising third",
+    "negative": "identical gag repeated without change",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "variation and payoff identifiable",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T031",
+    "rule_id": "R031",
+    "positive": "fear becomes relief after discovery",
+    "negative": "joy appears without stimulus",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "emotion changes have causes",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T032",
+    "rule_id": "R032",
+    "positive": "empty bowl then search for food",
+    "negative": "essential motive only in narration",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "mute-view comprehension review",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T033",
+    "rule_id": "R033",
+    "positive": "original mistaken-identity gag",
+    "negative": "copy recognizable scene verbatim",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "no borrowed protected expression",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T034",
+    "rule_id": "R034",
+    "positive": "speech ends before cut",
+    "negative": "speech clipped midword",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "audio interval inside timeline",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T035",
+    "rule_id": "R035",
+    "positive": "impact cue at landing",
+    "negative": "impact sound before jump without intent",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "sync within configured tolerance",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T036",
+    "rule_id": "R036",
+    "positive": "brief silence before reveal",
+    "negative": "music masks dialogue",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "speech intelligible",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T037",
+    "rule_id": "R037",
+    "positive": "hold reveal long enough to read",
+    "negative": "rapid cuts obscure clue",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "review at target speed",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T038",
+    "rule_id": "R038",
+    "positive": "door remains open next shot",
+    "negative": "door resets without explanation",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "end/start state match",
+    "execution": "manual_or_adapter_required"
+  },
+  {
+    "id": "T039",
+    "rule_id": "R039",
+    "positive": "last bell motivates opening",
+    "negative": "abrupt unrelated restart",
+    "expected_positive": "pass",
+    "expected_negative": "fail_or_review",
+    "criterion": "loop connection visible",
+    "execution": "manual_or_adapter_required"
+  }
+]

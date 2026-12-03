@@ -66,6 +66,26 @@ pub fn start(app: AppHandle) {
                     });
                     continue;
                 }
+                // a picture can take a minute or more (ISSUE-183): its own thread, like a screenshot
+                if cmd == "media_gen" || cmd == "media_render" || cmd == "media_style" || cmd == "media_record" {
+                    let app2 = app.clone();
+                    let args = v.get("args").cloned().unwrap_or(Value::Null);
+                    let render = cmd == "media_render";
+                    let style = cmd == "media_style";
+                    let rec = cmd == "media_record";
+                    std::thread::spawn(move || {
+                        let r = if rec { crate::media::record(&app2.state::<AppState>(), &args) } else if style { crate::styles::make_file(&app2.state::<AppState>(), &args) } else if render { crate::media::render(&app2.state::<AppState>(), &args) } else { media_gen(&app2, &args) };
+                        let (code, body) = match r {
+                            Ok(r) => (200, json!({"ok": r})),
+                            Err(e) => (400, json!({"error": e})),
+                        };
+                        let resp = tiny_http::Response::from_string(body.to_string())
+                            .with_status_code(code)
+                            .with_header("Content-Type: application/json; charset=utf-8".parse::<tiny_http::Header>().unwrap());
+                        let _ = req.respond(resp);
+                    });
+                    continue;
+                }
                 if cmd == "webshot" {
                     let ws = app.state::<AppState>().ws.clone();
                     let args = v.get("args").cloned().unwrap_or(Value::Null);
@@ -94,6 +114,25 @@ pub fn start(app: AppHandle) {
     });
 }
 
+/// `media_gen`: `out` (a path in the workspace) or `idea` + `name` (saved as `<idea>/media/<name>`), `prompt`, size.
+fn media_gen(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    let st = app.state::<AppState>();
+    let out = match a.get("out").and_then(Value::as_str) {
+        Some(o) => std::path::PathBuf::from(o),
+        None => {
+            let id = a.get("idea").and_then(Value::as_i64).ok_or("ต้องระบุไอเดีย")?;
+            let idea = crate::db::get_idea(&st.db.lock(), id).map_err(|e| e.to_string())?;
+            let name: String = a.get("name").and_then(Value::as_str).unwrap_or("image").chars().filter(|c| c.is_alphanumeric() || "-_.".contains(*c)).take(60).collect();
+            let name = if name.is_empty() { format!("image-{}", crate::db::now()) } else { name };
+            let name = if name.contains('.') { name } else { format!("{name}.png") };
+            crate::workspace::idea_dir(&st.ws, &idea.slug).join("media").join(name)
+        }
+    };
+    let w = a.get("width").and_then(Value::as_u64).unwrap_or(1024) as u32;
+    let h = a.get("height").and_then(Value::as_u64).unwrap_or(1024) as u32;
+    crate::media::generate(&st, &out, a.get("prompt").and_then(Value::as_str).unwrap_or(""), w, h, a.get("via").and_then(Value::as_str).unwrap_or(""))
+}
+
 fn id(a: &Value) -> Result<i64, String> {
     a.get("id").and_then(Value::as_i64).ok_or_else(|| "ต้องระบุ id".to_string())
 }
@@ -110,13 +149,16 @@ fn uploads(app: &AppHandle, a: &Value) -> Result<Option<Vec<String>>, String> {
         return Ok(None);
     }
     let st = app.state::<AppState>();
-    let dir = crate::sync::sync_dir(&st).ok_or("ยังไม่ได้ตั้งโฟลเดอร์ sync")?;
+    // a phone on the home network hands its photos straight to this PC (lan.rs); through GitHub they come in the sync repo
+    let direct = crate::lan::uploads_dir(&st);
+    let dir = crate::sync::sync_dir(&st);
     let mut tokens = vec![];
     for p in paths {
         if !p.starts_with("uploads/") || p.contains("..") || p.contains('\\') || p.matches('/').count() != 1 {
             return Err(format!("ไฟล์แนบไม่ถูกต้อง: {p}"));
         }
-        let f = dir.join(&p);
+        let near = direct.join(p.trim_start_matches("uploads/"));
+        let f = if near.exists() { near } else { dir.as_ref().ok_or("ยังไม่ได้ตั้งโฟลเดอร์ sync")?.join(&p) };
         let bytes = std::fs::read(&f).map_err(|e| format!("ไม่พบไฟล์แนบ {p} ({e})"))?;
         let file = p.trim_start_matches("uploads/");
         // phone-<time>-<name> → <name>
@@ -149,7 +191,7 @@ pub fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "ideas" => commands::list_ideas(st()),
         "idea" => commands::get_idea(st(), id(&a)?),
         // from the phone: `files` = photos it uploaded to the sync repo, `ai` = { account, model, effort } of the new idea
-        "add" => commands::add_idea(st(), text(&a, "text").ok_or("ต้องมีข้อความไอเดีย")?, uploads(app, &a)?, a.get("ai").and_then(|v| serde_json::from_value(v.clone()).ok()), text(&a, "scope")).map(|i| json!(i)),
+        "add" => commands::add_idea(app.clone(), st(), text(&a, "text").ok_or("ต้องมีข้อความไอเดีย")?, uploads(app, &a)?, a.get("ai").and_then(|v| serde_json::from_value(v.clone()).ok()), text(&a, "scope"), a.get("media").cloned()).map(|i| json!(i)),
         "scope" => commands::idea_scope_set(st(), id(&a)?, text(&a, "scope").unwrap_or_default()).map(|_| json!(null)),
         "edit" => unit(commands::edit_idea(st(), id(&a)?, text(&a, "text").ok_or("ต้องมีข้อความไอเดีย")?)),
         "answer" => {
@@ -212,11 +254,30 @@ pub fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             let idea = id(&a)?;
             let q = text(&a, "text").filter(|t| !t.trim().is_empty()).ok_or("ต้องมีคำถาม")?;
             let opts: Vec<String> = text(&a, "options").unwrap_or_default().split('|').map(|o| o.trim().to_string()).filter(|o| !o.is_empty()).collect();
-            {
+            let qid = {
                 let s = st();
                 let c = s.db.lock();
                 crate::db::insert_question(&c, idea, q.trim(), &opts, None).map_err(|e| e.to_string())?;
                 crate::db::log_event(&c, "question", Some(idea), &format!("AI ถาม: {}", q.trim()));
+                c.last_insert_rowid()
+            };
+            // a chat's AI ended its reply to wait: no answer within 30 seconds → it carries on from the owner's latest
+            // messages instead of standing still (the question stays open; a later answer still reaches it, ISSUE-210)
+            if st().rt.lock().sessions.contains_key(&idea) {
+                let (app2, q2) = (app.clone(), q.trim().to_string());
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                    let s = app2.state::<AppState>();
+                    let open = crate::db::questions(&s.db.lock(), Some(idea), true).map(|v| v.iter().any(|x| x.id == qid)).unwrap_or(false);
+                    if !open || !s.rt.lock().sessions.contains_key(&idea) {
+                        return;
+                    }
+                    let _ = s.db.lock().execute("UPDATE questions SET guess=?1 WHERE id=?2", rusqlite::params!["(ไม่มีคำตอบใน 30 วิ — AI เลือกจากบริบทล่าสุด)", qid]);
+                    crate::remote::push_feed_pub(&app2, idea, format!("⏱ ไม่มีคำตอบใน 30 วิ — ให้ AI เลือกทางจากคำสั่งล่าสุดก่อนหน้าแล้วทำต่อ (ยังตอบคำถามได้ AI จะปรับตาม)"), None);
+                    let _ = crate::remote::tell_open(&app2, idea, &format!(
+                        "No answer from the owner within 30 seconds to your question \"{q2}\". Do not wait: pick the way that best fits the owner's latest messages before it (this conversation and DIRECTIVES.md, newest first) and what was already settled, carry on, and say in one line which way you picked and why. If the owner answers later you will be told and can adjust."
+                    ));
+                });
             }
             st().rt.lock().sync_dirty = true;
             crate::scheduler::notify_idea(app, idea, "AI ถามคุณ", q.trim());

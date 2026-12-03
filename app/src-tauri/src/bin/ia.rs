@@ -31,6 +31,11 @@ const HELP: &str = r#"ia — สั่ง Idea Autopilot จาก command line
   ia ask <id> "ข้อความ"         สั่ง AI แก้/ทำต่อในไอเดียนั้น (ส่งเข้า session เดิม ถ้าไม่มีจะเปิดให้)
   ia hold <id> [off]            บอกบอทว่ากำลังคุยไอเดียนี้อยู่ (บอทจะเว้นไว้ 3 ชม.) / ปล่อยคืน
   ia shot <url> [ไฟล์.png] [--size 390x844] [--wait 2000]
+  ia gen-image "<สิ่งที่จะวาด>" [media/ชื่อ.png] [--size 1024x1024] [--via auto|ai|codex:<บัญชี>|cloudflare|pollinations]   ให้แอปสร้างภาพ (ฟรีก่อน)
+  ia render <ไฟล์.svg|.html> [media/ชื่อ.png] [--size 1200x630]   วาดด้วยโค้ด → PNG (กราฟ แผนภาพ ข้อความไทย)
+  ia render --bg media/bg.png --title "ข้อความไทย" [--sub "…"] [--pos top|center|bottom] media/ชื่อ.png   วางข้อความไทยบนภาพ
+  ia record <ไฟล์.html> [media/ชื่อ.mp4] [--secs 15] [--fps 30] [--size 1080x1920] [--sound media/เสียง.mp3]
+                                บันทึกหน้า HTML ที่เคลื่อนไหว (GSAP / CSS animation / window.__frame) เป็น MP4 ทีละเฟรม
                                 ถ่ายภาพหน้าเว็บ (localhost หรือไฟล์ในโฟลเดอร์งาน) — แอปเปิด Edge ให้ ไม่ติด sandbox
   ia note <id> "สรุป"            บันทึกความคืบหน้าลงไอเดีย (แจ้งเจ้าของทาง Telegram/แอป)
   ia question <id> "คำถาม" "ตัวเลือก1|ตัวเลือก2"  ถามเจ้าของ (ขึ้นในแอปและมือถือให้แตะตอบ คำตอบส่งกลับเข้าแชต)
@@ -135,15 +140,24 @@ fn print_status(v: &Value) {
     let d = &v["decision"];
     println!("บอท: {}", if v["paused"].as_bool() == Some(true) { "พักอยู่ (pause)" } else if d["allow"].as_bool() == Some(true) { "ทำงานได้" } else { "รออยู่" });
     println!("เหตุผล: {}", s(&d["reason"]));
-    println!(
-        "โควต้าสัปดาห์: {} (กันให้งาน {}, บอทใช้ได้อีก {}) · 5 ชม.: {} / เพดาน {} · รีเซ็ต {}",
-        pct(&d["week_pct"]),
-        pct(&d["reserve"]),
-        pct(&d["bot_budget"]),
-        pct(&d["five_pct"]),
-        pct(&d["five_cap"]),
-        local(&v["snap"]["week_reset"])
-    );
+    // one line per account (ISSUE-193); an older app sends only the one quota
+    match v["quota_lines"].as_array().filter(|l| !l.is_empty()) {
+        Some(lines) => {
+            println!("โควต้าสัปดาห์:");
+            for l in lines {
+                println!("  {}", s(l));
+            }
+        }
+        None => println!(
+            "โควต้าสัปดาห์: {} (กันให้งาน {}, บอทใช้ได้อีก {}) · 5 ชม.: {} / เพดาน {} · รีเซ็ต {}",
+            pct(&d["week_pct"]),
+            pct(&d["reserve"]),
+            pct(&d["bot_budget"]),
+            pct(&d["five_pct"]),
+            pct(&d["five_cap"]),
+            local(&v["snap"]["week_reset"])
+        ),
+    }
     if let Some(c) = v["current"].as_object() {
         println!("กำลังทำ: #{} {} — ขั้น {}", c["idea_id"], s(&c["title"]), s(&c["stage"]));
         for l in v["live_log"].as_array().into_iter().flatten().rev().take(5).collect::<Vec<_>>().into_iter().rev() {
@@ -202,6 +216,168 @@ fn print_questions(qs: &[Value], titles: &Value) {
 
 /// `ia shot <url> [file.png] [--size WxH] [--wait ms]`: a relative file is under the current folder (the
 /// idea folder for a bot); without one the picture goes to `screenshots/shot-<time>.png`.
+/// `ia gen-image "<prompt>" [file] [--size WxH]` (ISSUE-183): the file is under the current folder, default
+/// `media/image-<time>.png`; the app makes the picture with the owner's providers.
+fn gen_args(a: &[String]) -> Result<Value, String> {
+    let (mut prompt, mut file) = (None::<String>, None::<String>);
+    let (mut w, mut h) = (1024u64, 1024u64);
+    let mut via = String::new();
+    let mut i = 0;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--via" => {
+                i += 1;
+                via = a.get(i).ok_or("--via ต้องตามด้วยชื่อ เช่น ai หรือ codex:codex01")?.clone();
+            }
+            "--size" => {
+                i += 1;
+                let v = a.get(i).ok_or("--size ต้องตามด้วยขนาด เช่น 1024x768")?;
+                let (x, y) = v.split_once(['x', 'X']).ok_or("--size ต้องเป็น กว้างxสูง")?;
+                w = x.trim().parse().map_err(|_| "--size ไม่ถูกต้อง")?;
+                h = y.trim().parse().map_err(|_| "--size ไม่ถูกต้อง")?;
+            }
+            x if prompt.is_none() => prompt = Some(x.to_string()),
+            x if file.is_none() => file = Some(x.to_string()),
+            x => return Err(format!("ไม่รู้จัก “{x}”")),
+        }
+        i += 1;
+    }
+    let prompt = prompt.ok_or("ต้องบอกว่าจะวาดอะไร เช่น ia gen-image \"a cozy coffee shop logo\" media/logo.png")?;
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let file = file.unwrap_or_else(|| format!("media/image-{}.png", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)));
+    Ok(json!({ "prompt": prompt, "out": cwd.join(file), "width": w, "height": h, "via": via }))
+}
+
+/// `ia render <file.svg|.html> [out.png] [--size WxH]` or `ia render --bg <pic> --title "…" [--sub "…"] [--pos …] <out.png>`
+/// (ISSUE-184): the browser draws it; paths are under the current folder.
+fn style_args(a: &[String]) -> Result<Value, String> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let (via, file) = match a {
+        [v, f, ..] => (v.clone(), f.clone()),
+        _ => return Err("ใช้แบบนี้: ia style <top|quiz|chat|kinetic|carousel|meme|comic> src/script.txt".into()),
+    };
+    Ok(json!({ "via": via, "src": cwd.join(file).to_string_lossy() }))
+}
+
+/// `ia record page.html [media/out.mp4] [--secs N] [--fps 30] [--size 1080x1920] [--sound media/voice.mp3]` (ISSUE-265)
+fn record_args(a: &[String]) -> Result<Value, String> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let mut v = json!({});
+    let mut files: Vec<String> = vec![];
+    let mut i = 0;
+    while i < a.len() {
+        let k = a[i].as_str();
+        match k {
+            "--size" => {
+                i += 1;
+                let s = a.get(i).ok_or("--size ต้องตามด้วยขนาด เช่น 1080x1920")?;
+                let (x, y) = s.split_once(['x', 'X']).ok_or("--size ต้องเป็น กว้างxสูง")?;
+                v["width"] = json!(x.trim().parse::<u64>().map_err(|_| "--size ไม่ถูกต้อง")?);
+                v["height"] = json!(y.trim().parse::<u64>().map_err(|_| "--size ไม่ถูกต้อง")?);
+            }
+            "--secs" | "--fps" => {
+                i += 1;
+                let n: f64 = a.get(i).and_then(|x| x.parse().ok()).ok_or(format!("{k} ต้องเป็นตัวเลข"))?;
+                v[&k[2..]] = json!(n);
+            }
+            "--sound" => {
+                i += 1;
+                let f = a.get(i).ok_or("--sound ต้องตามด้วยไฟล์เสียง")?;
+                v["sound"] = json!(cwd.join(f).to_string_lossy());
+            }
+            x => files.push(x.to_string()),
+        }
+        i += 1;
+    }
+    let (src, out) = match files.as_slice() {
+        [s] => (s.clone(), format!("media/{}.mp4", std::path::Path::new(s).file_stem().and_then(|x| x.to_str()).unwrap_or("video"))),
+        [s, o] => (s.clone(), o.clone()),
+        _ => return Err("ใช้: ia record src/anim.html media/ชื่อ.mp4 [--secs 15] [--size 1080x1920] [--sound media/voice.mp3]".into()),
+    };
+    v["src"] = json!(cwd.join(src).to_string_lossy());
+    v["out"] = json!(cwd.join(out).to_string_lossy());
+    Ok(v)
+}
+
+fn render_args(a: &[String]) -> Result<Value, String> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let mut v = json!({});
+    let mut files: Vec<String> = vec![];
+    let mut i = 0;
+    while i < a.len() {
+        let k = a[i].as_str();
+        match k {
+            "--size" => {
+                i += 1;
+                let s = a.get(i).ok_or("--size ต้องตามด้วยขนาด เช่น 1200x630")?;
+                let (x, y) = s.split_once(['x', 'X']).ok_or("--size ต้องเป็น กว้างxสูง")?;
+                v["width"] = json!(x.trim().parse::<u64>().map_err(|_| "--size ไม่ถูกต้อง")?);
+                v["height"] = json!(y.trim().parse::<u64>().map_err(|_| "--size ไม่ถูกต้อง")?);
+            }
+            "--bg" | "--title" | "--sub" | "--pos" => {
+                i += 1;
+                let val = a.get(i).ok_or(format!("{k} ต้องตามด้วยค่า"))?;
+                v[&k[2..]] = json!(if k == "--bg" { cwd.join(val).to_string_lossy().into_owned() } else { val.clone() });
+            }
+            x => files.push(x.to_string()),
+        }
+        i += 1;
+    }
+    let overlay = v.get("bg").is_some() || v.get("title").is_some();
+    let (src, out) = match (overlay, files.as_slice()) {
+        (false, [s]) => (Some(s.clone()), std::path::Path::new(s).with_extension("png").to_string_lossy().into_owned()),
+        (false, [s, o]) => (Some(s.clone()), o.clone()),
+        (true, [o]) => (None, o.clone()),
+        (true, []) => (None, format!("media/cover-{}.png", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))),
+        _ => return Err("ใช้: ia render media/x.svg media/x.png  หรือ  ia render --bg media/bg.png --title \"ข้อความ\" media/x.png".into()),
+    };
+    if let Some(s) = src {
+        v["src"] = json!(cwd.join(s).to_string_lossy());
+    }
+    v["out"] = json!(cwd.join(out).to_string_lossy());
+    Ok(v)
+}
+
+/// `ia media-mcp --idea N`: the `generate_image` tool for every AI (ISSUE-183); the app makes the picture.
+fn media_mcp(args: &[String]) {
+    use std::io::BufRead;
+    let idea: i64 = args.iter().position(|a| a == "--idea").and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let tools = json!([
+        { "name": "generate_image", "description": "Make a picture (a real image, not a drawing in code) with the owner's free image services and save it in the idea's media/ folder. Returns the file path. Describe the picture in English, in detail (subject, style, colours, composition).",
+          "inputSchema": { "type": "object", "required": ["prompt"], "properties": {
+            "prompt": { "type": "string", "description": "what to draw, in English, detailed" },
+            "name": { "type": "string", "description": "file name, e.g. cover.png (saved in media/)" },
+            "width": { "type": "integer", "description": "pixels, default 1024" },
+            "height": { "type": "integer", "description": "pixels, default 1024" },
+            "via": { "type": "string", "description": "optional: ai (the owner's order), or one source like codex:<account>, cloudflare, pollinations" } } } }
+    ]);
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let Ok(req) = serde_json::from_str::<Value>(&line) else { continue };
+        let Some(id) = req.get("id").cloned() else { continue };
+        let method = req["method"].as_str().unwrap_or("");
+        let resp = match method {
+            "initialize" => json!({ "jsonrpc": "2.0", "id": id, "result": { "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": { "tools": {} }, "serverInfo": { "name": "idea-autopilot-media", "version": env!("CARGO_PKG_VERSION") } } }),
+            "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+            "tools/list" => json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } }),
+            "tools/call" => {
+                let p = &req["params"]["arguments"];
+                let r = call_t("media_gen", json!({ "idea": idea, "prompt": p["prompt"], "name": p["name"], "width": p["width"], "height": p["height"], "via": p["via"] }), 600);
+                let result = match r {
+                    Ok(v) => json!({ "content": [{ "type": "text", "text": format!("Saved {} (made by {}). Open it to check it; link it in REPORT.md with a path relative to the idea folder.", v["file"].as_str().unwrap_or(""), v["provider"].as_str().unwrap_or("")) }] }),
+                    Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
+                };
+                json!({ "jsonrpc": "2.0", "id": id, "result": result })
+            }
+            _ => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("method not found: {method}") } }),
+        };
+        let _ = writeln!(out, "{resp}");
+        let _ = out.flush();
+    }
+}
+
 fn shot_args(a: &[String]) -> Result<Value, String> {
     let mut url = None;
     let mut file = None;
@@ -300,6 +476,11 @@ fn run() -> Result<(), String> {
         "hold" => call("hold", json!({ "id": num(1)?, "on": arg(2).map(|x| x != "off").unwrap_or(true) }))?,
         "note" => call("note", json!({ "id": num(1)?, "text": rest(2).ok_or("ต้องมีข้อความสรุป")? }))?,
         "shot" => shot_args(&args[1..]).and_then(|a| call_t("webshot", a, 200))?,
+        "gen-image" => gen_args(&args[1..]).and_then(|a| call_t("media_gen", a, 600))?,
+        "render" => render_args(&args[1..]).and_then(|a| call_t("media_render", a, 200))?,
+        "record" => record_args(&args[1..]).and_then(|a| call_t("media_record", a, 1800))?,
+        // a rule-based style from a script the AI wrote (ISSUE-219): ia style top src/script.txt
+        "style" => style_args(&args[1..]).and_then(|a| call_t("media_style", a, 600))?,
         "reqs" => call("reqs", json!({ "id": num(1)? }))?,
         "question" => call("question", json!({ "id": num(1)?, "text": arg(2).ok_or("ต้องมีคำถาม")?, "options": arg(3).unwrap_or_default() }))?,
         "req" => call("req", json!({ "rid": num(1)?, "state": arg(2).ok_or("ต้องระบุ done หรือ no")?, "note": rest(3).unwrap_or_default() }))?,
@@ -444,6 +625,16 @@ fn run() -> Result<(), String> {
             }
         }
         "shot" => println!("ถ่ายแล้ว: {} ({}x{}, {:.1} วินาที)", s(&out["file"]), out["width"], out["height"], out["seconds"].as_f64().unwrap_or(0.0)),
+        "gen-image" => println!("สร้างภาพแล้ว: {} (โดย {}, {:.0} วินาที)", s(&out["file"]), s(&out["provider"]), out["seconds"].as_f64().unwrap_or(0.0)),
+        "render" => println!("วาดแล้ว: {} ({}x{})", s(&out["file"]), out["width"], out["height"]),
+        "record" => println!("บันทึกวิดีโอแล้ว: {} ({}x{}, {} fps, ยาว {:.1} วินาที, ใช้เวลา {:.0} วินาที)", s(&out["file"]), out["width"], out["height"], out["fps"], out["secs"].as_f64().unwrap_or(0.0), out["seconds"].as_f64().unwrap_or(0.0)),
+        "style" if out["held"].as_bool() == Some(true) => println!("{}", out["message"].as_str().unwrap_or("รอเจ้าของอนุมัติ")),
+        "style" => {
+            println!("ทำแล้ว: {} ({:.0} วินาที) — ไม่ใช้ AI", s(&out["file"]), out["seconds"].as_f64().unwrap_or(0.0));
+            if let Some(n) = out["note"].as_str() {
+                println!("หมายเหตุ: {n}");
+            }
+        }
         _ => println!("เรียบร้อย"),
     }
     Ok(())
@@ -523,6 +714,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("team-mcp") {
         team_mcp(&args[1..]);
+        return;
+    }
+    if args.first().map(String::as_str) == Some("media-mcp") {
+        media_mcp(&args[1..]);
         return;
     }
     if args.first().map(String::as_str) == Some("speech") {

@@ -3,16 +3,19 @@
   import { onMount } from "svelte";
   import { api } from "../lib/api.js";
   import LanguagePicker from "../components/LanguagePicker.svelte";
+  import { fmt, fmtDate, DATE_FORMATS, TIME_FORMATS, fmtSample } from "../lib/datefmt.svelte.js";
   import { toast, refresh, store } from "../lib/store.svelte.js";
   import { ask } from "../lib/dialog.svelte.js";
   import Markdown from "../components/Markdown.svelte";
   import Accounts from "../components/Accounts.svelte";
   import UpdateCard from "../components/UpdateCard.svelte";
   import VideoAddon from "../components/VideoAddon.svelte";
+  import MediaAddon from "../components/MediaAddon.svelte";
   import DocsAddon from "../components/DocsAddon.svelte";
   import { ct, loadCt } from "../lib/ct.svelte.js";
   import { LANGS } from "../lib/i18n.js";
   import BackupList from "../components/BackupList.svelte";
+  import PhoneLink from "../components/PhoneLink.svelte";
 
   let s = $state({});
   let cal = $state([]);
@@ -276,6 +279,21 @@
     <h2><Icon name="globe" /> Language / ภาษา</h2>
     <LanguagePicker value={s.language || "en"} follow={s.lang_follow ?? "1"} />
   </div>
+  <!-- how dates and times show across the app (ISSUE-259) -->
+  <div class="card">
+    <h2><Icon name="timer" /> รูปแบบวันที่และเวลา</h2>
+    <div class="row wrap">
+      <label>วันที่
+        <select value={fmt.date} onchange={(e) => { fmt.date = e.currentTarget.value; save("date_format", fmt.date); }}>
+          {#each DATE_FORMATS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+        </select></label>
+      <label>เวลา
+        <select value={fmt.time} onchange={(e) => { fmt.time = e.currentTarget.value; save("time_format", fmt.time); }}>
+          {#each TIME_FORMATS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+        </select></label>
+    </div>
+    <p class="muted small">ตัวอย่างตอนนี้: <b>{fmtSample(fmt.date, fmt.time)}</b> · ใช้ทุกหน้าในแอป</p>
+  </div>
   <!-- English skills, tools, roles and characters with a translation beside them (ISSUE-174) -->
   <div class="card ct" use:ctLoad>
     <h2><Icon name="globe" /> แปลเนื้อหาภาษาอังกฤษ</h2>
@@ -362,7 +380,7 @@
     </div>
     {#if err}<div class="small" style="color:var(--red)">{err}</div>{/if}
     {#each upcoming as o (o.date)}
-      <div class="row small ov"><b class="dt">{weekday(o.date)} {toDmy(o.date)}</b><span>{KIND[o.kind] ?? o.kind}</span><span class="faint grow">{o.note ?? ""}</span><button class="ghost small" onclick={() => clearDay(o.date)}>ลบ</button></div>
+      <div class="row small ov"><b class="dt">{weekday(o.date)} {fmtDate(o.date)}</b><span>{KIND[o.kind] ?? o.kind}</span><span class="faint grow">{o.note ?? ""}</span><button class="ghost small" onclick={() => clearDay(o.date)}>ลบ</button></div>
     {:else}
       <div class="faint small">ยังไม่มีวันหยุดพิเศษที่จะมาถึง</div>
     {/each}
@@ -370,7 +388,7 @@
       <button class="ghost small" style="align-self:flex-start" onclick={() => (showPast = !showPast)}><Icon name={showPast ? "chevronDown" : "chevronRight"} /> ผ่านไปแล้ว ({past.length})</button>
       {#if showPast}
         {#each past as o (o.date)}
-          <div class="row small ov faint"><span class="dt">{weekday(o.date)} {toDmy(o.date)}</span><span>{KIND[o.kind] ?? o.kind}</span><span class="grow">{o.note ?? ""}</span><button class="ghost small" onclick={() => clearDay(o.date)}>ลบ</button></div>
+          <div class="row small ov faint"><span class="dt">{weekday(o.date)} {fmtDate(o.date)}</span><span>{KIND[o.kind] ?? o.kind}</span><span class="grow">{o.note ?? ""}</span><button class="ghost small" onclick={() => clearDay(o.date)}>ลบ</button></div>
         {/each}
       {/if}
     {/if}
@@ -380,6 +398,7 @@
   {#if tab === "ai"}
   <DocsAddon />
   <VideoAddon />
+  <MediaAddon />
   {/if}
 
   {#if tab === "ai"}
@@ -474,6 +493,7 @@
   {/if}
 
   {#if tab === "devices"}
+  <PhoneLink />
   <div class="card">
     <h2>สั่งงานจากมือถือ (Telegram)</h2>
     <p class="muted small">1) ใน Telegram คุยกับ <b>@BotFather</b> พิมพ์ <code>/newbot</code> ตั้งชื่อ แล้ว copy token มาวางด้านล่าง 2) เปิดบอทของคุณแล้วส่งข้อความอะไรก็ได้ — คนแรกที่ทักจะถูกผูกเป็นเจ้าของ คนอื่นทักมาบอทจะไม่สนใจ<br/>จากนั้นพิมพ์ไอเดียได้เลย, ตอบคำถามด้วยปุ่ม, ได้แจ้งเตือนเมื่องานเสร็จ, พิมพ์ /help ดูคำสั่ง</p>
@@ -551,7 +571,7 @@
   {#if tab === "general"}
   <div class="card">
     <h2>ระบบ</h2>
-    <div class="row field"><span class="grow">เปิดพร้อม Windows (ซ่อนอยู่ที่ tray)</span>
+    <div class="row field"><span class="grow">เปิดพร้อมเครื่อง (ซ่อนอยู่ที่ tray)</span>
       <input type="checkbox" checked={s.autostart === "1"} onchange={(e) => save("autostart", e.target.checked ? "1" : "0")} /></div>
     <div class="row field"><span class="grow">ส่งไอเดียด้วยปุ่ม <span class="faint small">(กันกด Enter พลาดตอนอยากขึ้นบรรทัดใหม่)</span></span>
       <select value={s.send_key ?? "enter"} onchange={(e) => save("send_key", e.target.value)}>

@@ -1,5 +1,6 @@
 <script>
   import IconText from "./IconText.svelte";
+  import { fmtDate, fmtTime, fmtDateTime } from "../lib/datefmt.svelte.js";
   import Icon from "./Icon.svelte";
   // AI accounts: any provider of the catalog, signed in with the agent's own login or with a key / token, each with its
   // own name, on/off switch, model + effort (auto, or chosen from what that account can use) and quota. The bot uses
@@ -11,6 +12,22 @@
   import ModelPicker from "./ModelPicker.svelte";
   import { clock } from "../lib/api.js";
   import { openUrl } from "@tauri-apps/plugin-opener";
+
+  // "กันไว้ให้คุณ" per account (ISSUE-193): automatic (the learned rule) or a fixed share of the week
+  const RESERVES = [0, 10, 20, 30, 40, 50, 70];
+  const quotaOf = (id) => (store.state?.quota ?? []).find((q) => q.id === id);
+  async function setMine(a, on) {
+    try {
+      await api.accountOwnerUseSet(a.id, on);
+      toast(on ? "นับว่าคุณใช้บัญชีนี้เองด้วย — กันไว้ให้คุณตามเวลางาน" : "นับว่าบัญชีนี้บอทใช้คนเดียว", "ok", 3500);
+    } catch (e) { toast(String(e), "err"); }
+  }
+  async function setReserve(a, v) {
+    try {
+      await api.accountReserveSet(a.id, v === "auto" ? null : Number(v));
+      toast(v === "auto" ? "กันไว้ให้คุณ: อัตโนมัติ (ตามเวลางาน)" : `กันไว้ให้คุณ ${v}% ของสัปดาห์ — บอทใช้ส่วนที่เหลือได้`, "ok", 3500);
+    } catch (e) { toast(String(e), "err"); }
+  }
   // OmniRoute's own dashboard (its key, connected providers, free-tier quota)
   const omniDash = (a) => { try { openUrl((a?.base_url || "http://localhost:20128").replace(/\/v1\/?$/, "")); } catch (e) { toast(String(e), "err"); } };
 
@@ -212,7 +229,7 @@
     const bad = data.accounts.filter((x) => x.installed && x.last_test && !x.last_test.ok).length;
     toast(bad ? `ทดสอบครบแล้ว — ไม่ผ่าน ${bad} บัญชี` : "ทดสอบครบแล้ว — ทุกบัญชีใช้ได้", bad ? "err" : "ok");
   }
-  const ago = (ts) => (ts ? new Date(ts * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+  const ago = (ts) => (ts ? fmtDateTime(ts, { short: true }) : "");
   async function loadModels(a) {
     loadingModels = { ...loadingModels, [a.id]: true };
     try {
@@ -316,6 +333,7 @@
   </div>
   <div class="row wrap small">
     <button class="small primary" disabled={testingAll} onclick={testAll} title="สั่งงานจริงสั้นๆ ทีละบัญชี (ใช้โควต้านิดเดียว) เพื่อยืนยันว่าล็อกอิน/key และโมเดลใช้ได้">{testingAll ? "กำลังทดสอบทีละบัญชี…" : "ทดสอบทุกบัญชี"}</button>
+    <button class="small" onclick={() => { api.cliUpdatesCheck(); toast("กำลังตรวจเวอร์ชันโปรแกรม AI — ถ้ามีรุ่นใหม่จะขึ้นแถบด้านบนให้กดอัปเดต", "ok", 5000); }} title="เทียบเวอร์ชันโปรแกรม AI ในเครื่องกับรุ่นล่าสุด (แอปตรวจเองวันละ 2 ครั้งอยู่แล้ว)"><Icon name="refresh" /> ตรวจเวอร์ชันโปรแกรม AI</button>
     <span class="faint">ผลทดสอบล่าสุดของแต่ละบัญชีจะแสดงค้างไว้ที่การ์ดของบัญชีนั้น</span>
   </div>
   <p class="faint small">รายการ AI ที่เลือกใช้ได้ในโปรแกรม (ช่องคุยกับ AI, ปุ่มส่งงาน, AI หลัก) จะแสดงเฉพาะค่ายที่ <b>เปิดอยู่</b> ค่ายที่ปิดหรือยังไม่มีบัญชีจะไม่ถูกเสนอ</p>
@@ -451,6 +469,21 @@
         <button class="small" onclick={() => toggleCfg(a)}>{openCfg[a.id] ? "ซ่อนการตั้งค่า" : "เลือกโมเดล / effort"}</button>
         <label>ชื่อเรียก <input style="width:150px" value={a.label} placeholder={a.id} onchange={(e) => upd(a, { label: e.currentTarget.value })} /></label>
       </div>
+      {#if quotaOf(a.id)?.limit === "window"}
+        {@const r = quotaOf(a.id)?.reserve_pct}
+        <div class="row wrap small cfg">
+          <span class="faint" title="ส่วนของโควต้ารายสัปดาห์ที่บอทไม่แตะ เก็บไว้ให้คุณใช้เอง — บัญชีที่อยากให้บอทใช้หนักตั้ง 0%">กันไว้ให้คุณ</span>
+          <label title="ใช้บัญชีนี้เองนอก Idea Autopilot (เปิด Claude / Codex เอง) — แอปจะกันไว้ให้คุณตามเวลางาน และนับการใช้ที่ไม่ได้สั่งผ่านแอปเป็นของคุณ">
+            <input type="checkbox" checked={quotaOf(a.id)?.mine} onchange={(e) => setMine(a, e.currentTarget.checked)} /> ฉันใช้บัญชีนี้เองด้วย</label>
+          <select value={r == null ? "auto" : String(r)} onchange={(e) => setReserve(a, e.currentTarget.value)}>
+            <option value="auto">อัตโนมัติ (ตามเวลางานของคุณ)</option>
+            {#each RESERVES as x}<option value={String(x)}>{x === 0 ? "0% — บอทใช้ได้ทั้งหมด" : `${x}% ของสัปดาห์`}</option>{/each}
+            {#if r != null && !RESERVES.includes(r)}<option value={String(r)}>{r}% ของสัปดาห์</option>{/if}
+          </select>
+        </div>
+      {:else if quotaOf(a.id)}
+        <div class="small faint">{quotaOf(a.id).limit === "paid" ? "จ่ายตามใช้ — ไม่มีโควต้ารายสัปดาห์ให้กันไว้" : "ลิมิตรายวัน — ไม่มีโควต้ารายสัปดาห์ให้กันไว้"}</div>
+      {/if}
 
       {#if openCfg[a.id]}
         <div class="panel small">
@@ -494,7 +527,8 @@
           <input type="password" autocomplete="off" style="width:280px" placeholder={a.key_set ? "ใส่ key ใหม่เพื่อเปลี่ยน (key เดิมไม่แสดง)" : "วาง API key / token"} bind:value={keyEdit[a.id]} />
           <button class="small" disabled={!keyEdit[a.id]} onclick={() => saveKey(a)}>บันทึก key</button>
           {#if a.key_set}<button class="small danger" onclick={() => clearKey(a)}>ลบ key</button>{/if}
-          {#if a.vendor === "custom"}<span class="faint">API: {a.base_url || "—"}</span>{/if}
+          {#if a.vendor === "custom" || a.vendor === "local"}<span class="faint">API: {a.base_url || (a.vendor === "local" ? "http://localhost:11434/v1" : "—")}</span>{/if}
+          {#if a.not_local}<span class="small warnline" title="เนื้อหาไอเดียจะถูกส่งไปที่เครื่องนั้น">⚠ ไม่ใช่เครื่องนี้</span>{/if}
           {#if a.vendor === "omniroute"}<span class="faint">{a.key_set ? "" : "ไม่มี key ก็ใช้ได้ (แอปอ่านรายชื่อโมเดลจาก OmniRoute ในเครื่องเอง) — ใส่ key เพื่อคัดโมเดลที่เรียกเครื่องมือไม่ได้ออกก่อน · "}</span><button class="small" onclick={() => omniDash(a)} title="สร้าง key ที่ API Manager · เชื่อมค่ายต่างๆ · ดูโควต้าฟรีที่เหลือ">เปิด dashboard ของ OmniRoute</button>{/if}
         </div>
       {/if}
@@ -522,12 +556,16 @@
       </div>
       {#if authSel === "key"}
         <div class="row wrap">
-          <input type="password" autocomplete="off" bind:value={keyIn} placeholder={vendorId === "omniroute" ? "key ของ OmniRoute (ไม่บังคับ — ใส่เพื่อคัดโมเดลที่เรียกเครื่องมือไม่ได้ออกก่อน)" : "วาง API key / token (เก็บในโฟลเดอร์ของบัญชีนี้ ไม่ส่งไปที่อื่น)"} style="width:360px" />
-          {#if vendor.runner === "claude" && vendor.id !== "anthropic"}
+          <input type="password" autocomplete="off" bind:value={keyIn} placeholder={vendorId === "omniroute" ? "key ของ OmniRoute (ไม่บังคับ — ใส่เพื่อคัดโมเดลที่เรียกเครื่องมือไม่ได้ออกก่อน)" : vendorId === "local" ? "key (ไม่บังคับ — Ollama / LM Studio ไม่ต้องใช้)" : "วาง API key / token (เก็บในโฟลเดอร์ของบัญชีนี้ ไม่ส่งไปที่อื่น)"} style="width:360px" />
+          {#if vendor.presets?.length}
+            <input bind:value={baseIn} placeholder={vendor.base_url} style="width:300px" />
+            <span class="row wrap">{#each vendor.presets as p (p.url)}<button type="button" class="chip small" class:on={(baseIn || vendor.base_url) === p.url} onclick={() => (baseIn = p.url)} title={p.url}>{p.name}</button>{/each}</span>
+            {#if baseIn.trim() && !/^https?:\/\/(localhost|127\.[\d.]+|\[::1\]|[^/:]*\.localhost)(:\d+)?(\/|$)/i.test(baseIn.trim())}<div class="small warnline">⚠ ที่อยู่นี้ไม่ใช่เครื่องนี้ — เนื้อหาไอเดียจะถูกส่งไปที่เครื่องนั้น ใช้เฉพาะเครื่องที่คุณไว้ใจ</div>{/if}
+          {:else if vendor.runner === "claude" && vendor.id !== "anthropic"}
             <input bind:value={baseIn} placeholder={vendor.base_url || "ที่อยู่ API (base URL) เช่น https://…/anthropic"} style="width:300px" />
           {/if}
           {#if vendor.needs_model}
-            <ModelPicker bind:value={modelIn} models={vendor.models.map((m) => ({ id: m, label: m, free: /:free$/.test(m) }))} onchange={(v) => (modelIn = v)} width={260} />
+            <ModelPicker bind:value={modelIn} models={vendor.models.map((m) => ({ id: m, label: m, free: /:free$/.test(m) }))} onchange={(v) => (modelIn = v)} width={260} placeholder={vendorId === "local" ? "ชื่อโมเดล (เว้นว่าง = ตัวแรกในเครื่อง)" : undefined} />
           {/if}
         </div>
       {:else}
@@ -594,4 +632,5 @@
   .chk .bar { width: 140px; }
   .fixbox { display: flex; gap: 10px; align-items: center; background: var(--red-bg, rgba(220, 80, 80, 0.1)); border: 1px solid var(--red); border-radius: 10px; padding: 8px 12px; margin-top: 6px; }
   .fixico { color: var(--red); }
+  .warnline { color: var(--amber); }
 </style>

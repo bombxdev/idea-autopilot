@@ -8,6 +8,7 @@
   import TeamPick from "./TeamPick.svelte";
   import Scope from "./Scope.svelte";
   import Icon from "./Icon.svelte";
+  import MediaMode from "./MediaMode.svelte";
   import { autogrow } from "../lib/autogrow.js";
   import { codebox } from "../lib/codebox.js";
   import { lift } from "../lib/lift.js";
@@ -22,6 +23,7 @@
   let menu;
   let ai = $state({ account: "", model: "", effort: "", team: "" });
   let scope = $state("personal"); // starts as the last set used
+  let media = $state(null); // the picture / video button (ISSUE-184)
 
   onMount(async () => {
     try {
@@ -51,12 +53,14 @@
     }
     try {
       // files only: the idea is named after them
-      await api.addIdea(text.trim() ? text : `ไอเดียจากไฟล์แนบ: ${staged.map((s) => s.name).join(", ")}`, staged.map((s) => s.token), ai, scope);
+      await api.addIdea(text.trim() ? text : `ไอเดียจากไฟล์แนบ: ${staged.map((s) => s.name).join(", ")}`, staged.map((s) => s.token), ai, scope, media ? { kind: media.kind, via: media.via } : { kind: "none" });
+      const made = media?.kind;
+      media = null;
       att?.reset();
       ai = { account: "", model: "", effort: "", team: "" };
       text = "";
       big = false;
-      toast("จดแล้ว — ยังแก้ข้อความได้ในหน้าไอเดียก่อนบอทเริ่มทำ (ประมาณ 1–2 นาที)", "ok", 4500);
+      toast(made === "image" ? "จดแล้ว — กำลังสร้างภาพให้ ดูได้ที่หน้า “แกลเลอรี”" : made === "video" ? "จดแล้ว — AI จะทำวิดีโอให้ ดูได้ที่หน้า “แกลเลอรี” เมื่อเสร็จ" : "จดแล้ว — ยังแก้ข้อความได้ในหน้าไอเดียก่อนบอทเริ่มทำ (ประมาณ 1–2 นาที)", "ok", 4500);
       refresh();
       onadded?.();
     } catch (e) {
@@ -107,9 +111,10 @@
   ></textarea>
   </div>
   <button type="button" class="ghost expand" onclick={toggleBig} title={big ? "ย่อกลับ (Esc)" : "ขยายเป็นช่องใหญ่ — สำหรับไอเดียยาวๆ และแนบรูป"}><Icon name={big ? "collapse" : "layers"} /></button>
+  <MediaMode bind:value={media} team={ai.team} {text} />
   <Attach bind:this={att} bind:staged fallback priority={1} />
   <Scope bind:value={scope} compact />
-  <div class="meta"><IdeaAi bind:value={ai} /><TeamPick bind:value={ai.team} {text} /></div>
+  <div class="meta"><IdeaAi bind:value={ai} /><TeamPick bind:value={ai.team} {text} /><MediaMode bind:value={media} row team={ai.team} {text} /></div>
   {#if err}<span class="err">{err}</span>{/if}
   {#if big}<div class="bigbar"><span class="faint small grow">Ctrl+Enter จดไอเดีย · Esc ย่อกลับ</span><button type="button" class="ghost" onclick={() => (big = false)}>ย่อกลับ</button><button type="button" class="primary" onclick={submit}>จดไอเดีย</button></div>{/if}
 </div>

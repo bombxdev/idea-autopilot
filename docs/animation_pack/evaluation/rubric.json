@@ -1,0 +1,29 @@
+{
+  "scale": {
+    "0": "absent or broken",
+    "1": "major problems",
+    "2": "partially meets",
+    "3": "meets",
+    "4": "strong"
+  },
+  "dimensions": [
+    "story coherence",
+    "hook relevance",
+    "character consistency",
+    "twist fairness when applicable",
+    "composition",
+    "motion",
+    "camera motivation",
+    "continuity",
+    "audio sync",
+    "pacing"
+  ],
+  "hard_gates": [
+    "valid schema",
+    "positive durations",
+    "no unintended overlap of shots",
+    "all asset IDs resolve",
+    "rights cleared for external assets"
+  ],
+  "note": "Proposed rubric; human calibration required. Do not treat scores as validated metrics."
+}

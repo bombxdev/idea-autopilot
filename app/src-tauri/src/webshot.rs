@@ -131,6 +131,11 @@ pub fn shot(ws: &Path, a: &Value) -> Result<Value, String> {
     if mode() == "off" {
         return Err("เจ้าของปิดการดูหน้าเว็บของบอทไว้ (ตั้งค่า → ระบบ) — ข้ามการตรวจหน้าจอ แล้วบอกใน REPORT.md ว่ายังไม่ได้ดู".into());
     }
+    capture(ws, a)
+}
+
+/// The picture itself, also for `ia render` (ISSUE-184), which works even when bots may not look at pages.
+pub fn capture(ws: &Path, a: &Value) -> Result<Value, String> {
     let url = a.get("url").and_then(Value::as_str).ok_or("ต้องระบุ url")?.trim().to_string();
     let out = PathBuf::from(a.get("out").and_then(Value::as_str).ok_or("ต้องระบุไฟล์ภาพปลายทาง")?);
     let w = a.get("width").and_then(Value::as_u64).unwrap_or(1280).clamp(200, 4000) as u32;
@@ -198,7 +203,7 @@ pub fn shot(ws: &Path, a: &Value) -> Result<Value, String> {
 }
 
 /// End every browser process started with this profile folder (the launcher's children are not its tree).
-fn end_browser(profile: &Path) {
+pub(crate) fn end_browser(profile: &Path) {
     let key = profile.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if key.is_empty() {
         return;
@@ -219,7 +224,7 @@ fn end_browser(profile: &Path) {
     }
 }
 
-fn remove_dir_retry(d: &Path) {
+pub(crate) fn remove_dir_retry(d: &Path) {
     for _ in 0..10 {
         if std::fs::remove_dir_all(d).is_ok() || !d.exists() {
             return;

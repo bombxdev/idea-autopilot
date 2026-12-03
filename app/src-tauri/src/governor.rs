@@ -24,6 +24,8 @@ pub struct Inputs<'a> {
     /// share, no work-hour or 5-hour ceiling of its own; only a real usage limit (limits.rs) stops it
     pub full: bool,
     pub reserve_per_hour: f64,
+    /// the owner's own reserve for this account, what is left of it this week (ISSUE-193); None = the rule above
+    pub reserve_fixed: Option<f64>,
     /// weekly % the bot used since the current bot day started (08:00)
     pub bot_used_today: f64,
     pub cal: &'a Calendar,
@@ -86,7 +88,11 @@ pub fn decide(i: &Inputs) -> Decision {
     d.next_work_start = next_work.map(|t| t.timestamp());
 
     let turbo = i.turbo || i.full;
-    d.reserve = if turbo { 0.0 } else { i.cal.work_hours_between(i.now, week_reset) * i.reserve_per_hour };
+    d.reserve = if turbo {
+        0.0
+    } else {
+        i.reserve_fixed.unwrap_or_else(|| i.cal.work_hours_between(i.now, week_reset) * i.reserve_per_hour)
+    };
     d.bot_budget = 100.0 - s.week_pct - d.reserve - if i.full { 0.0 } else { SAFETY_PCT };
     d.sprint = d.hours_to_reset <= 12.0 && slot != Slot::Work;
 
@@ -238,9 +244,27 @@ mod tests {
             turbo: false,
             full: false,
             reserve_per_hour: DEFAULT_RESERVE_PER_WORK_HOUR,
+            reserve_fixed: None,
             bot_used_today: 0.0,
             cal,
         }
+    }
+
+    #[test]
+    fn a_fixed_reserve_per_account_replaces_the_learned_one() {
+        let cal = Calendar::new(crate::calendar::Schedule::legacy(), &[]);
+        let now = at(10, 22); // a Saturday evening
+        let s = snap(now, 30.0, 10.0, None);
+        let mut i = inputs(now, &s, &cal);
+        let auto = decide(&i);
+        i.reserve_fixed = Some(0.0);
+        let none = decide(&i);
+        assert_eq!(none.reserve, 0.0);
+        assert!(none.bot_budget > auto.bot_budget || auto.reserve == 0.0);
+        i.reserve_fixed = Some(68.0);
+        let all = decide(&i);
+        assert_eq!(all.reserve, 68.0);
+        assert!(!all.allow, "30 used + 68 kept + 3 safety leaves nothing: {}", all.reason);
     }
 
     #[test]

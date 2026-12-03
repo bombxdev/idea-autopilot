@@ -31,6 +31,90 @@ pub fn migrate(c: &Connection) {
         );
         CREATE INDEX IF NOT EXISTS chat_rounds_idea ON chat_rounds(idea_id, started);",
     );
+    // which AI answered the round ("Mistral_MrTeam · GLM-5.3 (Mistral Hosted)") and what the turn cost (ISSUE-247)
+    let _ = c.execute("ALTER TABLE chat_rounds ADD COLUMN ai TEXT NOT NULL DEFAULT ''", []);
+    let _ = c.execute("ALTER TABLE chat_rounds ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0", []);
+    // the app closed while the AI was working on this round (ISSUE-250)
+    let _ = c.execute("ALTER TABLE chat_rounds ADD COLUMN cut INTEGER NOT NULL DEFAULT 0", []);
+}
+
+/// At start-up: rounds the AI was still working on when the app closed (an update restart, a frozen PC, a crash)
+/// end here with a plain problem saying so — they used to stay "AI ยังทำรอบนี้อยู่…" for ever. Returns the ideas.
+pub fn recover(c: &Connection, why: Option<&str>) -> Vec<i64> {
+    let rows: Vec<(i64, i64, String)> = c
+        .prepare("SELECT id, idea_id, problems FROM chat_rounds WHERE done=0 AND prompt<>''")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|it| it.flatten().collect()))
+        .unwrap_or_default();
+    let how = why.map(|w| w.split(" \u{00b7} ").next().unwrap_or(w).trim().to_string()).unwrap_or_else(|| "แอปถูกปิดหรือเปิดใหม่ (เช่น อัปเดตแอป)".into());
+    let text = format!("แอปปิดไประหว่างที่ AI ทำรอบนี้ — AI หยุดกลางทาง งานที่ทำเสร็จแล้วยังอยู่ในโฟลเดอร์ · {how}");
+    let mut ideas = Vec::new();
+    for (id, idea, problems) in rows {
+        let mut p = arr(&problems);
+        p.push(json!({ "text": text, "raw": why.unwrap_or("") }));
+        let _ = c.execute("UPDATE chat_rounds SET done=1, cut=1, problems=?2 WHERE id=?1", params![id, Value::Array(p).to_string()]);
+        if !ideas.contains(&idea) {
+            ideas.push(idea);
+        }
+    }
+    ideas
+}
+
+/// The chat's AI as it stood when the owner sent the round's message (the label the chat box shows).
+pub fn set_ai(c: &Connection, idea_id: i64, ai: &str) {
+    if ai.trim().is_empty() {
+        return;
+    }
+    let _ = c.execute(
+        "UPDATE chat_rounds SET ai=?2 WHERE id=(SELECT id FROM chat_rounds WHERE idea_id=?1 ORDER BY id DESC LIMIT 1) AND ai=''",
+        params![idea_id, ai],
+    );
+}
+
+static NO_TURN: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashSet<i64>>> = std::sync::LazyLock::new(Default::default);
+
+/// Finished rounds whose real model / tokens are not known yet: read them back from the agent's own log (Mistral
+/// Vibe sessions, Claude Code transcripts — pic_cost.rs). "โมเดลค่าเริ่มต้น" becomes the model that really ran.
+pub fn fill_ai(st: &crate::state::AppState, idea_id: i64) {
+    let rows: Vec<(i64, i64, i64)> = {
+        let c = st.db.lock();
+        c.prepare("SELECT id, started, updated FROM chat_rounds WHERE idea_id=?1 AND done=1 AND imported=0 AND tokens=0 AND prompt<>'' ORDER BY id DESC LIMIT 60")
+            .and_then(|mut s| s.query_map([idea_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|it| it.flatten().collect()))
+            .unwrap_or_default()
+    };
+    let skip = NO_TURN.lock().clone();
+    let rows: Vec<(i64, i64, i64)> = rows.into_iter().filter(|r| !skip.contains(&r.0)).collect();
+    if rows.is_empty() {
+        return;
+    }
+    let Ok(idea) = crate::db::get_idea(&st.db.lock(), idea_id) else { return };
+    let dir = crate::workspace::idea_dir(&st.ws, &idea.slug);
+    let own = crate::accounts::list(&st.db.lock())
+        .into_iter()
+        .find(|a| a.kind == "claude" && a.home.is_empty() && !a.uses_key() && !crate::omniroute::is(a))
+        .map(|a| a.id)
+        .unwrap_or_default();
+    let label = |account: &str, model: &str| {
+        let c = st.db.lock();
+        let account = if account.is_empty() { own.as_str() } else { account };
+        crate::remote::ai_label(&c, account, "Claude", "claude", (!model.is_empty()).then_some(model), model)
+    };
+    for (id, started, updated) in rows {
+        // a Vibe session starts a moment after the message; a Claude turn runs from the message on
+        let found = [started + 3, started + 20, updated].into_iter().find_map(|at| crate::pic_cost::turn_at(&st.root, idea_id, &dir, at, &label));
+        match found {
+            Some(t) if t.done => {
+                let c = st.db.lock();
+                let _ = c.execute(
+                    "UPDATE chat_rounds SET tokens=?2, ai=CASE WHEN ai='' OR ai LIKE '%\u{0e04}\u{0e48}\u{0e32}\u{0e40}\u{0e23}\u{0e34}\u{0e48}\u{0e21}\u{0e15}\u{0e49}\u{0e19}%' THEN ?3 ELSE ai END WHERE id=?1",
+                    params![id, if t.tokens > 0 { t.tokens } else { -3 }, t.model],
+                );
+            }
+            Some(_) => {}
+            None => {
+                NO_TURN.lock().insert(id);
+            }
+        }
+    }
 }
 
 const PROMPT_PREFIXES: &[&str] = &["🙋 คุณ:", "🙋 You:", "🙋 你：", "🙋 あなた：", "🙋 나:", "🙋 Bạn:", "🙋 Anda:", "🙋 Tú:", "🙋"];
@@ -68,6 +152,9 @@ pub fn plain_problem(raw: &str) -> Option<String> {
         "ขั้นนั้นใช้เวลานานเกินกำหนดจนถูกหยุด — อาจต้องแบ่งงานให้เล็กลง".into()
     } else if l.contains("rate limit") || l.contains("429") || l.contains("usage limit") || l.contains("quota") {
         "บัญชี AI ชนลิมิตการใช้งาน — รอรอบรีเซ็ตหรือสลับไปบัญชีอื่น".into()
+    } else if l.contains("keyring") {
+        // the AI program found no key and looked in Windows' keyring — it never started (ISSUE-201)
+        "โปรแกรม AI หา key ของบัญชีไม่เจอ จึงปิดตัวก่อนเริ่มงาน — แอปลองใหม่และสลับไปตัวสำรองให้เอง ถ้ายังเป็นอีกให้ตรวจ key ในหน้าบัญชี AI".into()
     } else if l.contains("401") || l.contains("unauthorized") || l.contains("invalid api key") || l.contains("not logged in") || l.contains("oauth") {
         "บัญชี AI ล็อกอินหลุดหรือ key ใช้ไม่ได้ — ต้องล็อกอินใหม่ในหน้าบัญชี".into()
     } else if l.contains("403") || l.contains("forbidden") || l.contains("access denied") {
@@ -78,6 +165,9 @@ pub fn plain_problem(raw: &str) -> Option<String> {
         "เชื่อมต่อเน็ต/เว็บไม่ได้ (เครือข่าย, proxy หรือใบรับรอง) — ลองใหม่ภายหลัง".into()
     } else if l.contains("out of memory") || l.contains("memoryerror") || l.contains("killed") {
         "หน่วยความจำไม่พอ งานถูกหยุดกลางทาง — ต้องลดขนาดงาน".into()
+    } else if l.contains("จบก่อนเวลา") && !l.contains("syntaxerror") && !l.contains("traceback") {
+        // the AI program itself ended (exit 1 at start, a crash) — not code the AI wrote: it may not have run any (ISSUE-201)
+        "โปรแกรม AI ปิดตัวเองก่อนทำงานเสร็จ — แอปลองใหม่ให้เอง 3 ครั้ง แล้วสลับไปตัวสำรอง".into()
     } else if l.contains("syntaxerror") || l.contains("traceback") || l.contains("exception") || l.contains("error:") {
         "โค้ดที่ AI เขียนรันแล้วพัง — AI มักแก้แล้วลองใหม่เอง ดูคำตอบท้ายรอบว่าแก้ได้ไหม".into()
     } else if l.contains("exit") && (l.contains("คำสั่งไม่สำเร็จ") || l.contains("exit code") || l.contains("exit status")) {
@@ -112,6 +202,19 @@ fn ensure_round(c: &Connection, idea_id: i64, now: i64) -> Option<i64> {
         c.execute("INSERT INTO chat_rounds(idea_id,started,updated) VALUES(?1,?2,?2)", params![idea_id, now]).ok()?;
         Some(c.last_insert_rowid())
     })
+}
+
+/// The owner's whole message on the round it just opened: the feed line is cut to 400 characters (it is a live
+/// ticker), the round keeps everything that was sent (ISSUE-236).
+pub fn full_prompt(c: &Connection, idea_id: i64, text: &str) {
+    let t = text.trim();
+    if t.is_empty() {
+        return;
+    }
+    let _ = c.execute(
+        "UPDATE chat_rounds SET prompt=?2 WHERE id=(SELECT id FROM chat_rounds WHERE idea_id=?1 ORDER BY id DESC LIMIT 1) AND length(prompt)<=length(?2)",
+        params![idea_id, t],
+    );
 }
 
 /// One feed line of an idea's chat (any AI) → its round.
@@ -259,7 +362,7 @@ pub fn list(c: &Connection, idea_id: i64, dir: &std::path::Path, limit: i64) -> 
         import_chat_log(c, idea_id, dir);
     }
     let Ok(mut q) = c.prepare(
-        "SELECT id,started,updated,prompt,answer,says,steps,files,problems,note,done,imported FROM chat_rounds
+        "SELECT id,started,updated,prompt,answer,says,steps,files,problems,note,done,imported,ai,tokens,cut FROM chat_rounds
          WHERE idea_id=?1 AND (prompt<>'' OR answer<>'' OR note<>'') ORDER BY started DESC, id DESC LIMIT ?2",
     ) else {
         return vec![];
@@ -272,6 +375,7 @@ pub fn list(c: &Connection, idea_id: i64, dir: &std::path::Path, limit: i64) -> 
             "says": arr(&r.get::<_, String>(5)?), "steps": r.get::<_, i64>(6)?, "files": arr(&r.get::<_, String>(7)?),
             "problems": arr(&r.get::<_, String>(8)?), "note": r.get::<_, String>(9)?,
             "done": r.get::<_, i64>(10)? != 0, "imported": r.get::<_, i64>(11)? != 0,
+            "ai": r.get::<_, String>(12)?, "tokens": r.get::<_, i64>(13)?, "cut": r.get::<_, i64>(14)? != 0,
         }))
     })
     .map(|it| it.flatten().collect())
@@ -286,6 +390,42 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c);
         c
+    }
+
+    #[test]
+    fn a_round_the_app_closing_cut_off_says_so() {
+        let c = db();
+        on_feed(&c, 8, "🙋 You: build it", 10);
+        on_feed(&c, 8, "💬 starting", 11);
+        on_feed(&c, 9, "🙋 You: done one", 12);
+        on_feed(&c, 9, "✅ end", 13);
+        assert_eq!(recover(&c, None), vec![8]);
+        let r = list(&c, 8, &std::env::temp_dir(), 10);
+        assert_eq!((r[0]["done"].as_bool(), r[0]["cut"].as_bool()), (Some(true), Some(true)));
+        assert_eq!(r[0]["problems"].as_array().map(|p| p.len()), Some(1));
+        assert!(recover(&c, None).is_empty(), "only once");
+    }
+
+    #[test]
+    fn a_round_remembers_which_ai_answered_it() {
+        let c = db();
+        on_feed(&c, 5, "🙋 You: compare them", 10);
+        set_ai(&c, 5, "Mistral_MrTeam · GLM-5.3 (Mistral Hosted)");
+        set_ai(&c, 5, "later label does not overwrite");
+        let r = list(&c, 5, &std::env::temp_dir(), 10);
+        assert_eq!(r[0]["ai"], "Mistral_MrTeam · GLM-5.3 (Mistral Hosted)");
+        assert_eq!(r[0]["tokens"], 0);
+    }
+
+    #[test]
+    fn the_round_keeps_the_whole_prompt_not_the_cut_feed_line() {
+        let c = db();
+        let whole = format!("```\n{}\n```\nand `code`", "x".repeat(900));
+        let cut: String = whole.chars().take(390).collect();
+        on_feed(&c, 3, &format!("🙋 You: {cut}…"), 10);
+        full_prompt(&c, 3, &whole);
+        let r = list(&c, 3, &std::env::temp_dir(), 10);
+        assert_eq!(r[0]["prompt"], whole.as_str());
     }
 
     #[test]
@@ -337,6 +477,11 @@ mod tests {
         assert!(plain_problem("'node' is not recognized as an internal or external command").unwrap().contains("ไม่มีในเครื่อง"));
         assert!(plain_problem("fatal: Unable to create '.git/index.lock': File exists").unwrap().contains("git ถูกล็อก"));
         assert!(plain_problem("something odd happened").is_none());
+        // the AI program ended before doing anything: not "the code the AI wrote crashed" (ISSUE-201)
+        let vibe = "Mistral Vibe จบก่อนเวลา (exit 1): Reading API keys from the system keyring (set them as env vars) Error: no key";
+        assert!(plain_problem(vibe).unwrap().contains("หา key"));
+        assert!(plain_problem("Codex จบก่อนเวลา (exit 1): Error: stream closed").unwrap().contains("ปิดตัวเอง"));
+        assert!(plain_problem("Traceback (most recent call last): ZeroDivisionError").unwrap().contains("โค้ดที่ AI เขียน"));
         assert!(plain_feed_line("⚠️ HTTP 429 rate limit").starts_with("⚠️ บัญชี AI ชนลิมิต"));
         assert_eq!(plain_feed_line("💬 hi"), "💬 hi");
     }

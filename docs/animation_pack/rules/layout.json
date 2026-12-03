@@ -1,0 +1,58 @@
+[
+  {
+    "id": "R017",
+    "category": "layout",
+    "name": "Spatial relations",
+    "condition": "objects have relative positions",
+    "action": "resolve on, inside, behind, near using bounds and depth",
+    "positive_example": "cup rests on table",
+    "negative_example": "cup floats above table",
+    "acceptance": "support and depth constraints pass",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R018",
+    "category": "layout",
+    "name": "Visual hierarchy",
+    "condition": "multiple objects compete",
+    "action": "prioritize story focus with scale, contrast and negative space",
+    "positive_example": "clue clear against plain wall",
+    "negative_example": "clue buried in clutter",
+    "acceptance": "focus legibility reviewed",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R019",
+    "category": "layout",
+    "name": "Vertical safe area",
+    "condition": "portrait video",
+    "action": "reserve configurable overlay margins and keep key action inside safe bounds",
+    "positive_example": "face and captions avoid UI",
+    "negative_example": "ending cropped by UI",
+    "acceptance": "safe bounds pass",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R020",
+    "category": "layout",
+    "name": "Blocking",
+    "condition": "two characters interact",
+    "action": "maintain readable silhouette and facing direction",
+    "positive_example": "speakers face each other",
+    "negative_example": "both face away without intent",
+    "acceptance": "gaze and occlusion reviewed",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  }
+]

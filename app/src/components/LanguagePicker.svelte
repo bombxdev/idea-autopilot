@@ -32,7 +32,8 @@
   });
 
   async function pick(code) {
-    if (code === current) return;
+    // a saved language the screen isn't showing yet can still be picked (ISSUE-276)
+    if (code === current && code === store.lang) return;
     current = code;
     try {
       await api.setSetting("language", code);

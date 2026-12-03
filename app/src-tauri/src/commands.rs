@@ -25,13 +25,30 @@ pub fn get_state(st: State<AppState>) -> Value {
 pub fn list_ideas(st: State<AppState>) -> R<Value> {
     let c = st.db.lock();
     let ideas = db::list_ideas(&c).map_err(e)?;
+    // picture / video jobs carry their kind: the board leaves them to the gallery page (ISSUE-194)
+    let kinds: std::collections::HashMap<i64, (String, String)> = c
+        .prepare("SELECT idea_id, kind, via FROM media_ideas")
+        .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default())))).map(|it| it.flatten().collect()))
+        .unwrap_or_default();
+    let favs = db::favorites(&c);
+    let ideas: Vec<Value> = ideas
+        .into_iter()
+        .map(|i| {
+            let mut v = json!(i);
+            v["media_kind"] = json!(kinds.get(&i.id).map(|k| &k.0));
+            // ISSUE-262: a story film opens its storyboard view
+            v["film"] = json!(kinds.get(&i.id).is_some_and(|k| crate::storyflow::is_film(&k.1)));
+            v["favorite"] = json!(favs.contains(&i.id));
+            v
+        })
+        .collect();
     let questions = db::questions(&c, None, true).map_err(e)?;
     let stages: Vec<Value> = prompts::STAGES.iter().map(|s| json!({"key": s.key, "label": s.label})).collect();
     Ok(json!({ "ideas": ideas, "questions": questions, "stages": stages }))
 }
 
 #[tauri::command]
-pub fn add_idea(st: State<AppState>, text: String, attachments: Option<Vec<String>>, ai: Option<crate::idea_ai::IdeaAi>, scope: Option<String>) -> R<i64> {
+pub fn add_idea(app: AppHandle, st: State<AppState>, text: String, attachments: Option<Vec<String>>, ai: Option<crate::idea_ai::IdeaAi>, scope: Option<String>, media: Option<Value>) -> R<i64> {
     let tokens = attachments.unwrap_or_default();
     // "/tool-<id>" while jotting: the tool goes with the new idea (ISSUE-171)
     let (tools, text) = {
@@ -54,7 +71,20 @@ pub fn add_idea(st: State<AppState>, text: String, attachments: Option<Vec<Strin
         // the next idea starts in the same set
         db::set_setting(&st.db.lock(), "scope_default", db::norm_scope(s)).map_err(e)?;
     }
-    let id = scheduler::add_idea_in(&st, &text, scope.as_deref()).map_err(e)?;
+    // the app's jot box always says (kind "none" = the owner turned it off); the phone, Telegram and `ia add` send
+    // nothing — then the words decide: "สร้างภาพ…" is a picture job even without the button (ISSUE-216)
+    let media = media.or_else(|| crate::media::wants_media(&text).map(|k| json!({ "kind": k, "via": "auto" })));
+    // a picture or video job gets its folder under images/ or videos/ from the start (ISSUE-194)
+    let media_kind = media.as_ref().and_then(|m| m["kind"].as_str()).filter(|k| matches!(*k, "image" | "video")).unwrap_or("");
+    let id = scheduler::add_job(&st, &text, scope.as_deref(), workspace::area_for_kind(media_kind)).map_err(e)?;
+    // the picture / video button of the jot box (ISSUE-184)
+    if let Some(m) = &media {
+        let kind = m["kind"].as_str().unwrap_or("");
+        if matches!(kind, "image" | "video") {
+            let team = ai.as_ref().map(|a| a.team.clone()).unwrap_or_default();
+            crate::media::start_for_idea(&app, id, kind, m["via"].as_str().unwrap_or("auto"), &text, &team);
+        }
+    }
     if !tools.is_empty() {
         let c = st.db.lock();
         crate::mcp::add_idea_tools(&c, id, &tools.iter().map(|x| x.id.clone()).collect::<Vec<_>>());
@@ -108,7 +138,10 @@ fn remove_idea_folder(st: &AppState, slug: &str) {
     let bin = st.ws.join(".deleted");
     let dst = bin.join(format!("{slug}-{}", db::now()));
     if let Some(sync) = sync::sync_dir(st) {
-        let _ = std::fs::remove_dir_all(sync.join("workspace").join("ideas").join(slug));
+        // its copy in whichever area it lives (ideas/, images/, videos/)
+        for area in workspace::AREAS {
+            let _ = std::fs::remove_dir_all(sync.join("workspace").join(area).join(slug));
+        }
     }
     std::thread::spawn(move || {
         purge_deleted(&bin, 30 * 86400);
@@ -314,7 +347,15 @@ pub fn get_idea(st: State<AppState>, id: i64) -> R<Value> {
             "issues": f("ISSUES.md"),
             "how_to_run": f("prototype/HOW_TO_RUN.md"),
         },
-        "runs": db::runs(&c, Some(id), 0, 100).map_err(e)?,
+        // the account each bot run used, shown beside its model ("STA Codex Shared · GPT-6.1 Sol", ISSUE-247)
+        "runs": db::runs(&c, Some(id), 0, 100).map_err(e)?.into_iter().map(|r| {
+            let who = (!r.account.is_empty()).then(|| crate::accounts::find(&c, &r.account)).flatten()
+                .map(|a| if a.label.trim().is_empty() { a.id } else { a.label })
+                .unwrap_or_else(|| r.account.clone());
+            let mut v = serde_json::to_value(&r).unwrap_or_default();
+            v["account_label"] = json!(who);
+            v
+        }).collect::<Vec<_>>(),
         "questions": db::questions(&c, Some(id), false).map_err(e)?,
         "directives": db::directives(&c, id).map_err(e)?,
         "dir": dir,
@@ -333,6 +374,10 @@ pub fn answer_question(app: AppHandle, st: State<AppState>, id: i64, answer: Str
         let idea_id = db::answer_question(&c, id, &answer).map_err(e)?;
         (idea_id, q.guess.clone(), q.question)
     };
+    // ISSUE-262: the storyboard question: approve renders, anything else goes back to the bot as the change
+    if crate::storyflow::on_answer(&app, idea_id, id, &answer) {
+        return Ok(());
+    }
     // if the bot already finished on a different guess, ask it to revisit
     let idea = db::get_idea(&st.db.lock(), idea_id).map_err(e)?;
     if guess.as_deref() != Some(answer.as_str()) && (idea.status == "done" || idea.status == "ready") {
@@ -399,15 +444,17 @@ pub fn idea_action(st: State<AppState>, id: i64, action: String, text: Option<St
                     };
                 }
                 "urgent" => idea.priority = if idea.priority > 0 { 0 } else { 1 },
-                "pin" | "unpin" | "fixing" | "works" => {
+                "pin" | "unpin" | "fixing" | "works" | "fav" | "unfav" => {
                     match action.as_str() {
+                        "fav" => db::set_favorite(&c, id, true),
+                        "unfav" => db::set_favorite(&c, id, false),
                         "pin" => db::set_pinned(&c, id, true),
                         "unpin" => db::set_pinned(&c, id, false),
                         "fixing" => db::set_fixing(&c, id, true),
                         _ => db::set_fixing(&c, id, false),
                     }
                     .map_err(e)?;
-                    let what = match action.as_str() { "pin" => "ปักหมุด", "unpin" => "เลิกปักหมุด", "fixing" => "ยังต้องแก้", _ => "ใช้ได้แล้ว" };
+                    let what = match action.as_str() { "fav" => "รายการโปรด", "unfav" => "เอาออกจากรายการโปรด", "pin" => "ปักหมุด", "unpin" => "เลิกปักหมุด", "fixing" => "ยังต้องแก้", _ => "ใช้ได้แล้ว" };
                     db::log_event(&c, &action, Some(id), &format!("{what}: {}", idea.title));
                     return Ok(());
                 }
@@ -629,13 +676,21 @@ const SETTING_KEYS: &[&str] = &[
     "sync_dir", "brain_dir", "brain_personal", "brain_work", "brain_work_keywords", "scope_default", "telegram_token", "telegram_chat", "telegram_questions",
     // which AI works, how its quota is measured, report language, first-run flag
     "provider", "tier_models", "custom_cmd", "meter", "budget_hours_week", "budget_hours_5h", "budget_reset_day",
-    "language", "lang_follow", "quota_view", "auto_update", "session_idle_min", "power_mode", "power_ideas", "extra_models", "ss_auto", "onboarded", "effort_default", "effort_build", "effort_verify", "send_key", "grace_secs", "telegram_progress", "seen_version", "codex_approval", "web_check",
+    "language", "lang_follow", "date_format", "time_format", "quota_view", "auto_update", "session_idle_min", "power_mode", "power_ideas", "extra_models", "ss_auto", "onboarded", "effort_default", "effort_build", "effort_verify", "send_key", "grace_secs", "telegram_progress", "seen_version", "codex_approval", "web_check",
     // the ideas open as windows on the Workspace page (ISSUE-087)
     "workspace_windows",
     // translating English content side by side (ISSUE-174)
     "ct_on", "ct_lang", "ct_account", "ct_fallback",
     // backup accounts for every idea, in order (ISSUE-176)
     "backup_accounts",
+    // making pictures / video (ISSUE-183)
+    "media_on", "media_order", "media_off", "media_cf_account",
+    // voice-over for the films: "" (woman), "male", "off" (ISSUE-222)
+    "media_voice",
+    // Super Autopilot (ISSUE-186)
+    "super_on", "super_scope", "super_auto_small", "super_auto_pct", "super_daily_pct",
+    // the phone straight to this PC: on/off, and the GitHub token the pairing QR hands the phone (ISSUE-266)
+    "phone_lan", "phone_gh_token",
 ];
 
 #[tauri::command]
@@ -673,6 +728,9 @@ pub fn set_setting(st: State<AppState>, key: String, value: String) -> R<()> {
     }
     if key == "web_check" {
         crate::webshot::set_mode(&value);
+    }
+    if key == "media_on" {
+        crate::media::set_rule_state(value == "1", &st.root);
     }
     if key == "language" {
         workspace::set_language(&value);
@@ -824,6 +882,7 @@ fn browser_shows(p: &std::path::Path) -> bool {
 /// (ISSUE-159).
 #[tauri::command]
 pub fn idea_rounds(st: State<AppState>, id: i64) -> R<Vec<serde_json::Value>> {
+    crate::rounds::fill_ai(&st, id);
     let c = st.db.lock();
     let idea = db::get_idea(&c, id).map_err(e)?;
     Ok(crate::rounds::list(&c, id, &workspace::idea_dir(&st.ws, &idea.slug), 200))
@@ -1047,6 +1106,7 @@ pub fn idea_ask(app: AppHandle, st: State<AppState>, id: i64, text: String, atta
         return r;
     }
     let text = chat_text(&st, id, &text, &tokens)?;
+    db::bump(&st.db.lock(), id);
     // the owner stopped the AI and edited the last message: it replaces that request instead of adding one more
     let text = if replace.unwrap_or(false) {
         db::drop_last_chat_directive(&st.db.lock(), id);
@@ -1370,7 +1430,7 @@ pub fn not_connected(st: &AppState, a: &crate::accounts::Account, now: i64) -> O
     if let Some(p) = crate::connect::parked(&st.db.lock(), &a.id, now) {
         return Some(format!("เชื่อมต่อไม่ได้: {} — {}", p["cause"].as_str().unwrap_or(""), p["fix"].as_str().unwrap_or("")));
     }
-    if a.uses_key() {
+    if a.uses_key() && !crate::local_ai::is(a) {
         return (!crate::accounts::has_secret(&st.root, &a.id)).then(|| "ยังไม่ได้ใส่ key — ใส่ key ในหน้าตั้งค่า".to_string());
     }
     if login_state(a) == Some(false) {
@@ -1413,7 +1473,7 @@ fn install_hint(kind: &str) -> &'static str {
         "codex" => "npm install -g @openai/codex",
         "gemini" => "npm install -g @google/gemini-cli",
         "opencode" => "npm install -g opencode-ai",
-        "mistral" => "uv tool install mistral-vibe",
+        "mistral" => "uv tool install --python 3.12 mistral-vibe",
         "qwen" => "npm install -g @qwen-code/qwen-code",
         "antigravity" => if cfg!(windows) { "irm https://antigravity.google/cli/install.ps1 | iex" } else { "curl -fsSL https://antigravity.google/cli/install.sh | bash" },
         _ => "",
@@ -1430,7 +1490,8 @@ pub fn accounts_list(st: State<AppState>) -> Value {
     let checks: std::collections::HashMap<String, Value> = list.iter().filter_map(|a| crate::model_check::progress_json(&st, &a.id).map(|v| (a.id.clone(), v))).collect();
     let problems: std::collections::HashMap<String, Value> = list.iter().filter_map(|a| crate::connect::parked(&st.db.lock(), &a.id, db::now()).map(|v| (a.id.clone(), v))).collect();
     let rt = st.rt.lock();
-    let active = rt.account.as_ref().map(|a| a.id.clone());
+    // not "in use" while the bot is paused (ISSUE-204)
+    let active = if rt.paused { None } else { rt.account.as_ref().map(|a| a.id.clone()) };
     let items: Vec<Value> = list
         .iter()
         .map(|a| {
@@ -1438,7 +1499,7 @@ pub fn accounts_list(st: State<AppState>) -> Value {
             let allowed = rt.acct_allowed.get(&a.id);
             let vendor = crate::catalog::vendor(&a.vendor_id());
             let key_set = crate::accounts::has_secret(&st.root, &a.id);
-            let signed_in = if a.uses_key() { Some(key_set) } else { login_state(a) };
+            let signed_in = if crate::local_ai::is(a) { Some(true) } else if a.uses_key() { Some(key_set) } else { login_state(a) };
             json!({
                 "id": a.id, "kind": a.kind, "kind_label": crate::providers::label(&a.kind), "label": a.label, "enabled": a.enabled,
                 "vendor": a.vendor_id(), "vendor_label": vendor.map(|v| v.label).unwrap_or(""), "auth": a.auth, "key_set": key_set, "base_url": a.base_url,
@@ -1460,6 +1521,8 @@ pub fn accounts_list(st: State<AppState>) -> Value {
                 // OmniRoute: the quota of the providers behind it, warnings, and why it is held (a subscription used twice)
                 "omni": if crate::omniroute::is(a) { crate::omniroute::status(&a.id) } else { None },
                 "check": checks.get(&a.id),
+                // a "local" model whose address is another computer: the ideas go there (ISSUE-183)
+                "not_local": crate::local_ai::is(a) && !crate::local_ai::is_loopback(&crate::local_ai::base(a)),
             })
         })
         .collect();
@@ -1469,6 +1532,7 @@ pub fn accounts_list(st: State<AppState>) -> Value {
             "id": v.id, "label": v.label, "runner": v.runner, "auth": v.auth, "note": v.note, "base_url": v.base_url,
             "models": v.models, "installed": crate::providers::installed(v.runner), "install": install_hint(v.runner),
             "needs_model": crate::catalog::needs_model_name(v),
+            "presets": if v.id == crate::local_ai::VENDOR { crate::local_ai::PRESETS.iter().map(|(n, u)| json!({ "name": n, "url": u })).collect::<Vec<_>>() } else { vec![] },
         }))
         .collect();
     json!({
@@ -1493,7 +1557,7 @@ pub fn account_add(st: State<AppState>, vendor: String, id: Option<String>, isol
     if key_auth {
         let k = key.as_deref().unwrap_or("");
         // OmniRoute on this machine answers without a key (omniroute.rs)
-        if k.trim().is_empty() && v.id != crate::omniroute::VENDOR {
+        if k.trim().is_empty() && v.id != crate::omniroute::VENDOR && v.id != crate::local_ai::VENDOR {
             return Err("ใส่ API key / token ก่อน".into());
         }
         if v.id == "custom" && base_url.as_deref().unwrap_or("").trim().is_empty() {
@@ -1513,7 +1577,9 @@ pub fn account_add(st: State<AppState>, vendor: String, id: Option<String>, isol
         crate::accounts::set_secret(&st.root, &id, key.as_deref().unwrap_or(""))?;
     }
     // a provider reached through Claude Code needs its own model name: start from the first one it lists
-    let model = model.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).or_else(|| if crate::catalog::needs_model_name(v) { v.models.first().map(|m| m.to_string()) } else { None }).unwrap_or_else(|| "auto".into());
+    // a local model: the first model its server has (the owner changes it in the list), if the server is up already
+    let local_first = || (v.id == crate::local_ai::VENDOR).then(|| crate::local_ai::models(base_url.as_deref().filter(|b| !b.trim().is_empty()).unwrap_or(v.base_url), key.as_deref().filter(|k| !k.trim().is_empty()).unwrap_or(crate::local_ai::NO_KEY)).ok()).flatten().and_then(|l| l.into_iter().next());
+    let model = model.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).or_else(local_first).or_else(|| if crate::catalog::needs_model_name(v) { v.models.first().map(|m| m.to_string()) } else { None }).unwrap_or_else(|| "auto".into());
     list.push(crate::accounts::Account {
         id: id.clone(), kind: v.runner.to_string(), label: String::new(), enabled: true, home, model, effort: "auto".into(),
         vendor: if v.id == crate::catalog::native(v.runner) { String::new() } else { v.id.to_string() },

@@ -1,0 +1,122 @@
+[
+  {
+    "id": "R026",
+    "category": "story",
+    "name": "Goal and conflict",
+    "condition": "story begins",
+    "action": "give protagonist a concrete objective and obstacle",
+    "positive_example": "robot wants to return key but door locks",
+    "negative_example": "unrelated random events",
+    "acceptance": "goal and obstacle identifiable",
+    "source_ids": [
+      "S04"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R027",
+    "category": "story",
+    "name": "Turning points",
+    "condition": "plot progresses",
+    "action": "change character decisions through causal beats",
+    "positive_example": "failed attempt forces new approach",
+    "negative_example": "setback unrelated to objective",
+    "acceptance": "each beat has consequence",
+    "source_ids": [
+      "S04"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R028",
+    "category": "story",
+    "name": "Short hook",
+    "condition": "opening beat",
+    "action": "establish intriguing action or question quickly without misleading promise",
+    "positive_example": "mysterious moving box",
+    "negative_example": "long unrelated introduction",
+    "acceptance": "opening relates to payoff",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R029",
+    "category": "story",
+    "name": "Twist and clue",
+    "condition": "twist requested",
+    "action": "define audience belief, truth, fair clue and reveal before drafting",
+    "positive_example": "chasing robot returns lost lunch",
+    "negative_example": "unrelated alien appears at end",
+    "acceptance": "reveal reinterprets earlier evidence",
+    "source_ids": [
+      "S08"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R030",
+    "category": "story",
+    "name": "Comedy escalation",
+    "condition": "physical comedy",
+    "action": "repeat a recognizable pattern with increasing stakes then variation",
+    "positive_example": "three attempts with surprising third",
+    "negative_example": "identical gag repeated without change",
+    "acceptance": "variation and payoff identifiable",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R031",
+    "category": "story",
+    "name": "Emotional arc",
+    "condition": "story has emotional goal",
+    "action": "track emotion per beat and justify changes by events",
+    "positive_example": "fear becomes relief after discovery",
+    "negative_example": "joy appears without stimulus",
+    "acceptance": "emotion changes have causes",
+    "source_ids": [
+      "S05"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R032",
+    "category": "story",
+    "name": "Visual storytelling",
+    "condition": "silent cartoon",
+    "action": "communicate goal through visible actions and reactions",
+    "positive_example": "empty bowl then search for food",
+    "negative_example": "essential motive only in narration",
+    "acceptance": "mute-view comprehension review",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R033",
+    "category": "story",
+    "name": "Originality",
+    "condition": "film-inspired request",
+    "action": "extract general technique and create independent plot, characters and dialogue",
+    "positive_example": "original mistaken-identity gag",
+    "negative_example": "copy recognizable scene verbatim",
+    "acceptance": "no borrowed protected expression",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  }
+]

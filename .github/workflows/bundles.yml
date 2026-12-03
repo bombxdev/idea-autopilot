@@ -1,7 +1,9 @@
 name: Bundles
 # Builds the desktop app for Windows, macOS and Linux with `tauri build` and keeps the files as workflow
-# artifacts (download them from the run page). Nothing is published or signed: the macOS build is unsigned
-# (first open: right-click → Open), the Windows installer is unsigned (SmartScreen warns).
+# artifacts (download them from the run page). Nothing is published. The macOS app is signed ad-hoc
+# (tauri.conf.json bundle.macOS.signingIdentity "-", free, no Apple account): not notarized, so the first open still
+# warns, but macOS offers System Settings → Privacy & Security → Open Anyway instead of calling it "damaged"
+# (ISSUE-182). The Windows installer is unsigned (SmartScreen warns).
 # GitHub-hosted runners are free for public repositories.
 on:
   workflow_dispatch:
@@ -64,6 +66,13 @@ jobs:
           cp src-tauri/target/release/ia "src-tauri/binaries/ia-$triple"
           echo '{"bundle":{"externalBin":["binaries/ia"]}}' > src-tauri/ci-bundle.json
           npx tauri build --bundles ${{ matrix.bundles }} --config src-tauri/ci-bundle.json
+      - name: Check the macOS app is signed (ad-hoc) — an unsigned or half-signed app is shown as "damaged"
+        if: runner.os == 'macOS'
+        working-directory: app/src-tauri/target/release/bundle/macos
+        run: |
+          app=$(ls -d *.app | head -1)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | tee /dev/stderr | grep -q "Signature=adhoc"
       - uses: actions/upload-artifact@v4
         with:
           name: idea-autopilot-${{ matrix.os }}

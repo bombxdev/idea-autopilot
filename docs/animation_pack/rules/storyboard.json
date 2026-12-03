@@ -1,0 +1,34 @@
+[
+  {
+    "id": "R024",
+    "category": "storyboard",
+    "name": "Context history",
+    "condition": "next shot planned",
+    "action": "carry prior world state and visual information into next shot",
+    "positive_example": "held cup remains held",
+    "negative_example": "cup vanishes between cuts",
+    "acceptance": "state continuity passes",
+    "source_ids": [
+      "S03"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R025",
+    "category": "storyboard",
+    "name": "Shot contract",
+    "condition": "scene decomposed",
+    "action": "assign purpose, duration, camera, visible actions, audio and end state",
+    "positive_example": "reaction shot has clear duration",
+    "negative_example": "shot has no action or purpose",
+    "acceptance": "all required fields present",
+    "source_ids": [
+      "S03"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  }
+]

@@ -1,5 +1,6 @@
 <script>
   import Icon from "../components/Icon.svelte";
+  import { fmtDate, fmtTime, fmtDateTime } from "../lib/datefmt.svelte.js";
   import McpTools from "../components/McpTools.svelte";
   import { onMount } from "svelte";
   import { api } from "../lib/api.js";
@@ -288,7 +289,7 @@
         <button class="card repo" onclick={() => browse(r.repo)}>
           <div class="row wrap"><b class="grow">{r.repo}</b><span class="chip {r.trust === 'known' ? 'blue' : 'amber'}">{r.trust === "known" ? "แหล่งที่รู้จัก" : "ชุมชน"}</span>
             {#if r.stars != null}<span class="faint small"><Icon name="star" /> {r.stars}</span>{/if}{#if sort === "trending" && r.stars_per_day}<span class="faint small"><Icon name="flame" /> {r.stars_per_day}/วัน</span>{/if}{#if r.license}<span class="faint small">{r.license}</span>{/if}</div>
-          <div class="row wrap small"><span class="faint">{CATS[r.category || "other"]}</span>{#if r.created}<span class="faint">· สร้าง {r.created.slice(0, 10)}</span>{/if}</div>
+          <div class="row wrap small"><span class="faint">{CATS[r.category || "other"]}</span>{#if r.created}<span class="faint">· สร้าง {fmtDate(r.created)}</span>{/if}</div>
           {#if r.description}<div class="muted small"><Bilingual text={r.description} /></div>{/if}
         </button>
       {:else}

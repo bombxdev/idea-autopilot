@@ -5,8 +5,9 @@
   // หน้าตา: ซ้าย = ขั้นตอน + ค่าที่เลือกไว้ (กดข้ามไปขั้นไหนก็ได้) · ขวา = ทีละคำถาม แตะเลือกได้เลย
   import { onMount } from "svelte";
   import { api } from "../lib/api.js";
-  import { LANGS } from "../lib/i18n.js";
-  import { refresh, toast } from "../lib/store.svelte.js";
+  import { LANGS, isRtl } from "../lib/i18n.js";
+  import { refresh, toast, store } from "../lib/store.svelte.js";
+  import { setUiLang } from "../lib/uitrans.svelte.js";
   import Accounts from "./Accounts.svelte";
   // install / sign in / add a key without leaving the first-run screen (ISSUE-101)
   let connectOpen = $state(false);
@@ -20,6 +21,13 @@
   let preset = $state("office9");
   let hours = $state(10);
   let lang = $state("en");
+  // picking a language switches this screen at once, and the app keeps it after setup — before, the choice
+  // was only saved, so the screen stayed English and Settings already showed Thai as picked (ISSUE-276)
+  function applyLang(code) {
+    store.lang = code;
+    if (typeof document !== "undefined") document.documentElement.dir = isRtl(code) ? "rtl" : "ltr";
+    setUiLang(code);
+  }
   let autostart = $state(true);
   let saving = $state(false);
   let step = $state(0);
@@ -90,9 +98,17 @@
       await api.setSetting("schedule", JSON.stringify(scheduleFor(preset)));
       if (meter === "budget") await api.setSetting("budget_hours_week", String(hours));
       await api.setSetting("language", lang);
-      await api.setSetting("autostart", autostart ? "1" : "0");
+      applyLang(lang);
+      // starting with the computer is a nicety: if the system refuses it, setup still finishes (ISSUE-275)
+      let autoErr = null;
+      try {
+        await api.setSetting("autostart", autostart ? "1" : "0");
+      } catch (e) {
+        autoErr = e;
+      }
       await api.setSetting("onboarded", "1");
-      toast("พร้อมแล้ว — จดไอเดียแรกได้เลย");
+      if (autoErr) toast(`ตั้งให้เปิดพร้อมเครื่องไม่ได้ (เปิดเองได้ทุกเมื่อ): ${autoErr}`, "err");
+      else toast("พร้อมแล้ว — จดไอเดียแรกได้เลย");
       refresh();
     } catch (e) {
       toast(String(e), "err");
@@ -223,8 +239,11 @@
               <h2>งบการใช้ AI ของบอท</h2>
               {#if meter === "real"}
                 <p class="muted">อ่านโควต้าจริงของ Claude ได้อัตโนมัติ — บอทใช้ส่วนที่เหลือโดยกันไว้ให้งานคุณเอง ไม่ต้องตั้งอะไร</p>
+              {:else if choice === "codex" || (choice === "auto" && prov?.active === "codex")}
+                <!-- Codex has a real 5-hour/weekly quota: it is read after its first run (ISSUE-193) -->
+                <p class="muted">Codex มีโควต้าจริงราย 5 ชม./สัปดาห์ — แอปอ่านได้หลังใช้ครั้งแรก ระหว่างนี้ให้บอททำงานได้ไม่เกินกี่ชั่วโมงต่อสัปดาห์</p>
               {:else}
-                <p class="muted">AI ตัวนี้ไม่มีตัวอ่านโควต้า จึงให้บอททำงานได้ไม่เกินกี่ชั่วโมงต่อสัปดาห์ (นับเวลาที่บอทรันจริง)</p>
+                <p class="muted">AI ตัวนี้ไม่มีโควต้ารายสัปดาห์ให้อ่าน (จ่ายตามใช้ หรือลิมิตรายวัน) จึงให้บอททำงานได้ไม่เกินกี่ชั่วโมงต่อสัปดาห์ (นับเวลาที่บอทรันจริง)</p>
               {/if}
             </header>
             {#if meter === "real"}
@@ -242,10 +261,10 @@
             <div class="prefs">
               <label class="pref">
                 <span class="grow"><span class="ot">ภาษารายงานของ AI</span><span class="od">ภาษาที่ AI ใช้เขียนรายงานและตอบคุณ</span></span>
-                <select bind:value={lang}>{#each LANGS as l}<option value={l.code}>{l.name}</option>{/each}</select>
+                <select bind:value={lang} onchange={() => applyLang(lang)}>{#each LANGS as l}<option value={l.code}>{l.name}</option>{/each}</select>
               </label>
               <label class="pref">
-                <span class="grow"><span class="ot">เปิดพร้อม Windows</span><span class="od">ซ่อนอยู่ที่ tray ทำงานเงียบๆ ตอนคุณไม่ว่าง</span></span>
+                <span class="grow"><span class="ot">เปิดพร้อมเครื่อง</span><span class="od">ซ่อนอยู่ที่ tray ทำงานเงียบๆ ตอนคุณไม่ว่าง</span></span>
                 <input class="switch" type="checkbox" role="switch" bind:checked={autostart} />
               </label>
             </div>

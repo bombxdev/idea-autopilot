@@ -158,6 +158,10 @@ nav { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
 .vimg { max-width: 100%; border-radius: 10px; display: block; margin: 6px 0; }
 #vbody td, #vbody th { white-space: nowrap; }
 .vlist a { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.via { font-size: 11px; color: var(--text3); white-space: nowrap; margin-right: 4px; display: inline-flex; align-items: center; gap: 4px; }
+.via.on { color: #34d399; }
+.via.bad { color: var(--amber, #f59e0b); }
+button.danger { background: #7f1d1d; border-color: #ef4444; color: #fff; } /* the second tap that closes a working chat (ISSUE-257) */
 </style>
 </head>
 <body>
@@ -165,7 +169,16 @@ nav { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
 <div id="setup" class="setup hidden">
   <div class="logo" style="width:56px;height:56px;font-size:30px">◐</div>
   <h1>Idea Autopilot</h1>
-  <p class="muted">ดูว่าบอททำอะไรอยู่ จดไอเดีย และตอบคำถาม จากที่ไหนก็ได้ ผ่าน GitHub repo ที่ใช้ sync</p>
+  <p class="muted">จับคู่กับคอมครั้งเดียว แล้วดูว่าบอททำอะไรอยู่ จดไอเดีย และตอบคำถามได้ — อยู่บ้านต่อตรงกับคอม นอกบ้านผ่าน GitHub</p>
+  <ol>
+    <li>บนคอม: ตั้งค่า → มือถือและหลายเครื่อง → <b>จับคู่มือถือ</b></li>
+    <li>สแกน QR ด้วยกล้องมือถือ แล้วแตะเปิดในแอปนี้ — หรือกด “คัดลอกรหัส” บนคอม แล้ววางด้านล่าง</li>
+  </ol>
+  <label class="small muted">รหัสจับคู่</label>
+  <input id="f-pair" placeholder="IA1-…" autocapitalize="off" autocorrect="off" />
+  <div id="p-err" class="err"></div>
+  <button class="primary" id="p-go">จับคู่</button>
+  <details style="margin-top:22px"><summary class="small muted">หรือใช้ GitHub อย่างเดียว (ใส่ token เอง)</summary>
   <ol>
     <li>ที่ github.com → Settings → Developer settings → <b>Fine-grained tokens</b> → Generate</li>
     <li>Repository access: เลือกเฉพาะ repo ข้อมูล sync</li>
@@ -178,12 +191,14 @@ nav { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
   <div id="f-err" class="err"></div>
   <button class="primary" id="f-go">เชื่อมต่อ</button>
   <p class="faint small">token เก็บไว้ในเครื่องนี้เท่านั้น ส่งไปที่ api.github.com อย่างเดียว</p>
+  </details>
 </div>
 
 <div id="app" class="hidden">
   <header>
     <div class="logo">◐</div>
     <div class="hdr"><div class="t" id="h-title">Idea Autopilot</div><div class="s" id="h-sub">กำลังโหลด…</div></div>
+    <span id="h-via" class="via"></span>
     <button class="iconbtn" id="refresh" aria-label="รีเฟรช">↻</button>
   </header>
   <main>
@@ -220,7 +235,7 @@ const PALETTE = ["#5dcaa5", "#6aa8ec", "#a49bf0", "#f2b04a", "#ec8fb0", "#7fd1e3
 
 let cfg = load("cfg") || {};
 let data = { live: null, ideas: [], questions: [], runs: [], leader: null };
-let tab = "now", filter = "all", fetchedAt = 0, loading = false;
+let tab = "now", filter = "all", fetchedAt = 0, loading = false, loadingSince = 0;
 let sentAnswers = load("sent") || {}; // question id -> answer, until the PC confirms
 
 // The phone keeps as little as it can: the PC is where the data lives (ISSUE-160). The copy kept for opening the app
@@ -243,7 +258,10 @@ function ago(ts) {
 }
 const hm = (ts) => new Date(ts * 1000).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
 const pct = (v, d = 0) => (v == null ? "—" : `${Number(v).toFixed(d)}%`);
-function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add("hidden"), 2600); }
+function toast(t) {
+  // the wording says "within ~5 minutes" for GitHub; straight to the PC it is now (ISSUE-266)
+  if (onLan()) t = String(t).replace(/\s*\(~[^)]*\)/g, "").replace(/ภายใน\s*~?\s*\d+(-\d+)?\s*(นาที|วินาที)/g, "ทันที").replace(/~\s*\d+(-\d+)?\s*(นาที|วินาที)/g, "ทันที");
+  const el = $("#toast"); el.textContent = t; el.classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add("hidden"), 2600); }
 function progress(i) {
   if (["ready", "done"].includes(i.status)) return 100;
   const total = i.recipe.length + 1, done = i.status === "inbox" ? 0 : 1 + i.stage_idx;
@@ -252,21 +270,145 @@ function progress(i) {
 }
 const parseList = (s) => { try { return typeof s === "string" ? JSON.parse(s) : s || []; } catch { return []; } };
 
+// ---------- the PC: straight to it on the same Wi-Fi (a VPN address works too), else through GitHub (ISSUE-266) ----------
+// cfg.lan = { k, h: [addresses], p, m, kid } from the pairing QR; cfg.mode = "auto" | "lan" | "github".
+// Every request and answer is AES-GCM sealed with the paired key; the PC answers only home / Tailscale addresses.
+let lanHost = null, lanKey = null, lanTried = 0, finding = null;
+const b64enc = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const b64dec = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const connMode = () => cfg.mode || "auto";
+const hasGh = () => !!(cfg.repo && cfg.token) && connMode() !== "lan";
+const hasLan = () => !!(cfg.lan && cfg.lan.k) && connMode() !== "github" && !!(window.crypto && crypto.subtle);
+const onLan = () => !!lanHost && hasLan();
+const paired = () => hasGh() || hasLan();
+async function lanCryptoKey() {
+  if (!lanKey) lanKey = await crypto.subtle.importKey("raw", b64dec(cfg.lan.k), "AES-GCM", false, ["encrypt", "decrypt"]);
+  return lanKey;
+}
+async function seal(obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await lanCryptoKey(), new TextEncoder().encode(JSON.stringify(obj))));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+  return b64enc(out);
+}
+async function unseal(text) {
+  const raw = b64dec(text.trim());
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.subarray(0, 12) }, await lanCryptoKey(), raw.subarray(12));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+const lanUrl = (h, path) => `http://${h.includes(":") ? `[${h}]` : h}:${cfg.lan.p || 47822}${path}`;
+async function lanRpc(op, args = {}, ms = 20000) {
+  let r;
+  try {
+    r = await fetch(lanUrl(lanHost, "/ia/rpc"), {
+      method: "POST", headers: { "Content-Type": "text/plain" }, cache: "no-store",
+      body: await seal({ op, ...args, ts: Math.floor(Date.now() / 1000) }),
+      signal: AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined,
+    });
+  } catch (e) {
+    const err = new Error("ต่อคอมไม่ได้");
+    err.timeout = e && (e.name === "TimeoutError" || e.name === "AbortError");
+    throw err;
+  }
+  if (r.status === 401) { const j = await r.json().catch(() => ({})); throw new Error(j.error === "clock" ? "เวลาในมือถือกับคอมไม่ตรงกัน — ตั้งเวลาอัตโนมัติในมือถือ" : "รหัสจับคู่บนคอมเปลี่ยนแล้ว — สแกน QR ใหม่"); }
+  if (!r.ok) throw new Error(`คอมตอบ ${r.status}`);
+  return unseal(await r.text());
+}
+// find the PC: every address it was paired with or announced later, all at once; the first that answers wins
+function findLan() {
+  if (!finding) finding = (async () => {
+    lanTried = Date.now();
+    if (!hasLan()) { lanHost = null; return null; }
+    const said = data.live?.lan?.kid === cfg.lan.kid ? data.live.lan.hosts || [] : [];
+    const hosts = [...new Set([...(cfg.lan.h || []), ...said])];
+    const probe = (h) => fetch(lanUrl(h, "/ia/hello"), { cache: "no-store", signal: AbortSignal.timeout ? AbortSignal.timeout(2500) : undefined })
+      .then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => (j.kid === cfg.lan.kid ? h : Promise.reject()));
+    try { lanHost = hosts.length ? await Promise.any(hosts.map(probe)) : null; } catch { lanHost = null; }
+    showVia();
+    if (lanHost) watch();
+    return lanHost;
+  })().finally(() => { finding = null; });
+  return finding;
+}
+// the app's own drawn icons (20×20, line 1.5, the text colour), not emoji: they look the same on every phone
+const VIA_ICON = {
+  // a house with Wi-Fi waves: straight to the PC on the same Wi-Fi
+  home: '<path d="M3.4 10.2L10 4.6l6.6 5.6M5.2 8.8v7.6h9.6V8.8"/><path d="M7.9 12.6a3 3 0 0 1 4.2 0M9.1 14.4a1.2 1.2 0 0 1 1.8 0"/>',
+  // a cloud: through the internet (GitHub)
+  cloud: '<path d="M5.8 15.6a3.6 3.6 0 0 1-.4-7.2 5 5 0 0 1 9.6-.8 3.4 3.4 0 0 1 .4 8z"/>',
+  // a broken link: the PC cannot be reached
+  off: '<path d="M9.2 6.2l1.1-1.1a3.1 3.1 0 0 1 4.4 4.4l-1.1 1.1M10.8 13.8l-1.1 1.1a3.1 3.1 0 0 1-4.4-4.4l1.1-1.1M3.4 3.4l2 2M14.6 14.6l2 2M8.4 2.8v1.6M2.8 8.4h1.6"/>',
+};
+const viaIcon = (k) => `<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${VIA_ICON[k]}</svg>`;
+function showVia() {
+  const el = $("#h-via");
+  if (!el) return;
+  const [k, word, cls] = onLan() ? ["home", "ต่อตรง", "on"] : hasGh() ? ["cloud", "ผ่านเน็ต", ""] : hasLan() ? ["off", "ต่อคอมไม่ได้", "bad"] : [null];
+  el.className = `via ${cls || ""}`;
+  el.innerHTML = k ? `${viaIcon(k)}<span>${word}</span>` : "";
+}
+// try the PC itself first; if it cannot be reached, GitHub. `once`: a command must never arrive twice, so one that
+// may have reached the PC (no answer in time) is not sent again through GitHub.
+async function via(lanFn, ghFn, once = false) {
+  if (MOCK) return ghFn();
+  if (finding) await finding;
+  else if (!lanHost && hasLan() && Date.now() - lanTried > 30000) await findLan();
+  if (onLan()) {
+    try { return await lanFn(); }
+    catch (e) {
+      if (e.app || (once && e.timeout)) throw e;
+      lanHost = null; showVia();
+      if (!hasGh()) throw e;
+    }
+  }
+  if (!hasGh()) throw new Error(hasLan() ? "ต่อคอมไม่ได้ — มือถือต้องอยู่ WiFi เดียวกับคอม" : "ยังไม่ได้จับคู่กับคอม");
+  return ghFn();
+}
+let watching = false, liveSig = "";
+// on the home network the PC holds a "wait" open until something changes: the phone sees the bot move as it moves
+async function watch() {
+  if (watching) return;
+  watching = true;
+  try {
+    while (onLan() && !document.hidden) {
+      const j = await lanRpc("wait", { sig: liveSig, secs: 25 }, 35000);
+      const first = !liveSig;
+      if (j.sig !== liveSig) { liveSig = j.sig; if (!first) refresh(true); }
+    }
+  } catch { lanHost = null; showVia(); }
+  finally { watching = false; }
+}
+const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", mp4: "video/mp4", webm: "video/webm", pdf: "application/pdf" };
+const mimeOf = (p) => MIME[(p.split(".").pop() || "").toLowerCase()] || "application/octet-stream";
+async function gh(path) {
+  return via(async () => (await lanRpc("get", { p: path })).text ?? null, () => ghRaw(path));
+}
+async function ghBinary(path) {
+  return via(async () => { const j = await lanRpc("bin", { p: path }, 60000); return j.b64 == null ? null : new Blob([b64dec(j.b64)], { type: mimeOf(path) }); }, () => ghBinaryRaw(path));
+}
+async function ghPut(name, b64, message) {
+  return via(async () => { const j = await lanRpc("put", { p: name, b64 }, 60000); if (j.error) { const e = new Error(j.error); e.app = true; throw e; } return j.ok; },
+    () => ghPutRaw(name, b64, message), true);
+}
+
 // ---------- GitHub ----------
 // dev preview only: ?mock=<url of a local sync folder> reads files from there instead of GitHub
 const MOCK = new URLSearchParams(location.search).get("mock");
-async function gh(path) {
+async function ghRaw(path) {
   if (MOCK) { const r = await fetch(`${MOCK}/${path}`); return r.ok ? r.text() : null; }
+  // a read that hangs (weak signal, the phone waking from sleep) gives up after 20 s: it used to keep "loading" on for
+  // ever, so no refresh ran again until the app was closed and opened (ISSUE-256)
   const r = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/${path}?t=${Date.now()}`, {
     headers: { Authorization: `Bearer ${cfg.token}`, Accept: "application/vnd.github.raw", "X-GitHub-Api-Version": "2022-11-28" },
     cache: "no-store",
+    signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
   });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(r.status === 401 ? "token ไม่ถูกต้องหรือหมดอายุ" : `GitHub ${r.status}`);
   return r.text();
 }
 async function ghJson(path) { const t = await gh(path); return t ? JSON.parse(t) : null; }
-async function ghPut(name, b64, message) {
+async function ghPutRaw(name, b64, message) {
   const r = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/${name}`, {
     method: "PUT",
     headers: { Authorization: `Bearer ${cfg.token}`, Accept: "application/vnd.github+json" },
@@ -278,6 +420,7 @@ async function send(cmd, args) {
   if (MOCK) return;
   const body = JSON.stringify({ cmd, args, from: "phone", ts: Math.floor(Date.now() / 1000) });
   await ghPut(`commands/phone-${Date.now()}-${cmd}.json`, btoa(unescape(encodeURIComponent(body))), `phone: ${cmd}`);
+  if (onLan()) setTimeout(() => refresh(true), 700);
 }
 
 // ---------- photos from the gallery ----------
@@ -344,19 +487,24 @@ function photoRow(key) {
 }
 
 async function refresh(quiet) {
-  if (loading) return;
+  // one already running is waited for — unless it has been stuck for over 30 s (ISSUE-256)
+  if (loading && Date.now() - loadingSince < 30000) return;
   loading = true;
+  loadingSince = Date.now();
   $("#refresh").textContent = "…";
   try {
-    const [live, ideas, questions, runs, leader, settings, models, rounds] = await Promise.all([
+    const [live, ideas, questions, runs, leader, settings, models, rounds, media] = await Promise.all([
       ghJson("state/live.json"), ghJson("state/ideas.json"), ghJson("state/questions.json"), ghJson("state/runs.json"), ghJson("leader.json"),
       ghJson("state/settings.json"), ghJson("state/models.json"), ghJson("state/rounds.json").catch(() => null),
+      ghJson("state/media_ideas.json").catch(() => null),
     ]);
+    // picture / video jobs live in workspace/images/ and workspace/videos/ (ISSUE-194)
+    const kindOf = Object.fromEntries((media || []).map((m) => [m.idea_id, m.kind]));
     data = {
       live, leader, models: models || { accounts: [] }, rounds: rounds || [],
       settings: Object.fromEntries((settings || []).map((r) => [r.key, r.value])),
       ideas: (ideas || []).filter((i) => i.status !== "deleted")
-        .map((i) => ({ ...i, intents: parseList(i.intents), recipe: parseList(i.recipe), needs: parseList(i.needs) }))
+        .map((i) => ({ ...i, intents: parseList(i.intents), recipe: parseList(i.recipe), needs: parseList(i.needs), area: kindOf[i.id] === "image" ? "images" : kindOf[i.id] === "video" ? "videos" : "ideas" }))
         .sort((a, b) => b.priority - a.priority || a.sort - b.sort || a.id - b.id),
       questions: (questions || []).map((q) => ({ ...q, options: parseList(q.options) })),
       runs: (runs || []).sort((a, b) => b.id - a.id),
@@ -368,6 +516,11 @@ async function refresh(quiet) {
     for (const k of Object.keys(pendingRemote)) if (!!sessionOf(Number(k)) === pendingRemote[k]) delete pendingRemote[k];
     for (const k of Object.keys(pendingAsk)) if ((sessionOf(Number(k))?.feed || []).some((f) => squash(f.text).includes(askKey(pendingAsk[k])))) delete pendingAsk[k];
     save("sent", sentAnswers);
+    const adv = data.live?.lan;
+    if (adv && cfg.lan && adv.kid === cfg.lan.kid && (adv.hosts || []).some((h) => !(cfg.lan.h || []).includes(h))) {
+      cfg.lan.h = [...new Set([...(adv.hosts || []), ...(cfg.lan.h || [])])].slice(0, 8);
+      save("cfg", cfg);
+    }
     save("cache", slim(data));
     fetchedAt = Date.now();
     render();
@@ -409,9 +562,23 @@ function quotaBars(d, title, sub) {
   const week = d.week_pct ?? 0, res = Math.max(0, Math.min(100 - (week || 0), d.reserve || 0));
   return `<div class="kv"><span class="muted">ใช้ไปแล้ว</span><b>${pct(week)}</b></div>
       <div class="bar"><i style="width:${week || 0}%;background:var(--teal)"></i><i style="width:${res}%;background:repeating-linear-gradient(45deg,var(--amberbg),var(--amberbg) 4px,transparent 4px,transparent 8px)"></i></div>
-      <div class="faint small" style="margin-top:4px">ลาย = กันไว้ให้งานคุณ ${pct(d.reserve)} · บอทใช้ได้อีก ${pct(Math.max(0, d.bot_budget || 0))}</div>
+      <div class="faint small" style="margin-top:4px">ลาย = กันไว้ให้คุณ ${pct(res)} · บอทใช้ได้อีก ${pct(Math.max(0, d.bot_budget || 0))}</div>
       <div class="kv"><span class="muted">5 ชม. ตอนนี้</span><b>${pct(d.five_pct)} <span class="faint small">/ เพดาน ${pct(d.five_cap)}</span></b></div>
       <div class="bar"><i style="width:${d.five_pct || 0}%;background:var(--blue)"></i></div>`;
+}
+// quota in plain parts per account (ISSUE-193): pay-as-you-go / daily accounts in words, not a made-up percent
+const qOf = (L, a) => (L.quota || []).find((q) => q.id === a?.id);
+function qWords(q) {
+  return q.limit === "paid" ? "จ่ายตามใช้ — ไม่มีโควต้ารายสัปดาห์" : q.limit === "daily" ? "ลิมิตรายวัน — หยุดเองเมื่อชนลิมิตของวัน" : "ยังอ่านโควต้าไม่ได้ — จะเห็นหลังใช้ครั้งแรก";
+}
+function qParts(q) {
+  const p = q.parts;
+  return `<div class="faint small" style="margin-top:4px">คุณใช้ ${p.you}% · บอทใช้ ${p.bot}% · กันไว้ให้คุณ ${p.keep}% · <b style="color:var(--teal)">บอทใช้ได้อีก ${p.left}%</b></div>`;
+}
+function quotaOne(L, a, d) {
+  const q = qOf(L, a);
+  if (q && !q.window) return `<div class="muted small">${qWords(q)}</div>`;
+  return quotaBars(d) + (q && q.parts ? qParts(q) : "");
 }
 function quotaCard(L, d) {
   const accts = accountsOf(L);
@@ -420,15 +587,17 @@ function quotaCard(L, d) {
     const pick = accts.filter((a) => !quotaView.many.length || quotaView.many.includes(a.id));
     return `<div class="card">${head("โควต้าสัปดาห์นี้")}
       <div class="rings">${pick.map((a) => { const w = a.snap?.week_pct ?? a.decision?.week_pct ?? 0, f = a.snap?.five_pct ?? a.decision?.five_pct ?? 0;
+        const q = qOf(L, a);
+        if (q && !q.window) return `<div class="ringc"><div class="small ellipsis" style="max-width:100%"><b>${esc(a.label || a.id)}</b></div><div class="faint small">${qWords(q)}</div></div>`;
         return `<div class="ringc">${ring(w, levelColor(w))}<div class="small ellipsis" style="max-width:100%"><b>${esc(a.label || a.id)}</b></div>
           <div class="faint small">5 ชม. ${pct(f)}${a.active ? " · <span style=\"color:var(--teal)\">บอทใช้อยู่</span>" : ""}</div></div>`; }).join("")}</div></div>`;
   }
   if (quotaView.mode === "one") {
     const a = accts.find((x) => x.id === quotaView.one);
-    if (a) return `<div class="card">${head(`โควต้าสัปดาห์นี้ · ${esc(a.label || a.id)}`)}${quotaBars({ ...a.decision, week_pct: a.snap?.week_pct ?? a.decision?.week_pct, five_pct: a.snap?.five_pct ?? a.decision?.five_pct })}</div>`;
+    if (a) return `<div class="card">${head(`โควต้าสัปดาห์นี้ · ${esc(a.label || a.id)}`)}${quotaOne(L, a, { ...a.decision, week_pct: a.snap?.week_pct ?? a.decision?.week_pct, five_pct: a.snap?.five_pct ?? a.decision?.five_pct })}</div>`;
   }
   const cur = accts.find((a) => a.active);
-  return `<div class="card">${head(`โควต้าสัปดาห์นี้${cur ? ` · ${esc(cur.label || cur.id)}` : ""}`)}${quotaBars({ ...d, week_pct: d.week_pct ?? L.snap?.week_pct })}</div>`;
+  return `<div class="card">${head(`โควต้าสัปดาห์นี้${cur ? ` · ${esc(cur.label || cur.id)}` : ""}`)}${quotaOne(L, cur, { ...d, week_pct: d.week_pct ?? L.snap?.week_pct })}</div>`;
 }
 function openQuotaView() {
   const accts = accountsOf(data.live || {});
@@ -577,7 +746,7 @@ async function markReviewed(id) {
 function renderAsk(open) {
   const rev = reviewList();
   $("#tab-ask").innerHTML = open.length || rev.length
-    ? `${open.length ? `<p class="muted small" style="margin:0 0 12px">แตะตัวเลือกได้เลย คำตอบจะถึงคอมฯ ภายในประมาณ 5 นาที</p>${open.map(qCard).join("")}` : ""}
+    ? `${open.length ? `<p class="muted small" style="margin:0 0 12px">${onLan() ? "แตะตัวเลือกได้เลย คำตอบถึงคอมทันที" : "แตะตัวเลือกได้เลย คำตอบจะถึงคอมฯ ภายในประมาณ 5 นาที"}</p>${open.map(qCard).join("")}` : ""}
        ${rev.length ? `<h3 style="margin:14px 0 8px">งานที่เสร็จแล้ว รอคุณดู (${rev.length})</h3>${rev.map((i) => `<div class="rev">${ideaCard(i)}<button class="small" data-reviewed="${i.id}" style="margin:-4px 0 12px;width:100%">✓ ตรวจแล้ว</button></div>`).join("")}` : ""}`
     : `<div class="empty">ไม่มีอะไรรอคุณ 🎉</div>`;
 }
@@ -585,10 +754,16 @@ function renderAsk(open) {
 function renderMore() {
   $("#tab-more").innerHTML = `
     <div class="card"><h3>การเชื่อมต่อ</h3>
-      <div class="kv"><span class="muted">Repo</span><b class="small">${esc(cfg.repo)}</b></div>
+      <div class="kv"><span class="muted">ตอนนี้</span><b class="small">${onLan() ? `ต่อตรงกับ ${esc(cfg.lan.m || "คอม")} (${esc(lanHost)})` : hasGh() ? "ผ่าน GitHub" : "ต่อคอมไม่ได้"}</b></div>
+      ${cfg.lan ? `<div class="kv"><span class="muted">จับคู่กับ</span><b class="small">${esc(cfg.lan.m || "—")}</b></div>` : ""}
+      ${cfg.repo ? `<div class="kv"><span class="muted">Repo</span><b class="small">${esc(cfg.repo)}</b></div>` : ""}
       <div class="kv"><span class="muted">เครื่องหลัก</span><b class="small">${esc(data.leader?.machine || "—")}</b></div>
       <div class="kv"><span class="muted">โหลดล่าสุด</span><b class="small">${fetchedAt ? ago(Math.floor(fetchedAt / 1000)) : "—"}</b></div>
-      <div class="acts"><button id="logout">เปลี่ยน repo / token</button></div>
+      ${cfg.lan && cfg.token ? `<label class="small muted" style="display:block;margin-top:10px">ใช้ทางไหน</label>
+      <select id="conn-mode" style="width:100%">${[["auto", "อัตโนมัติ (แนะนำ) — อยู่บ้านต่อตรง นอกบ้านใช้ GitHub"], ["lan", "ต่อตรงอย่างเดียว"], ["github", "GitHub อย่างเดียว"]]
+        .map(([v, t]) => `<option value="${v}"${connMode() === v ? " selected" : ""}>${t}</option>`).join("")}</select>` : ""}
+      ${cfg.lan && !cfg.token ? `<p class="faint small" style="margin:8px 0 0">นอกบ้านยังใช้ไม่ได้ — บนคอม ไปที่ ตั้งค่า → มือถือและหลายเครื่อง ทำ 3 ขั้น “ใช้มือถือนอกบ้าน” แล้วสแกน QR ใหม่</p>` : ""}
+      <div class="acts"><button id="repair">จับคู่ใหม่ (วางรหัส)</button><button id="logout">ล้างการเชื่อมต่อ</button></div>
     </div>
     ${(() => { // one version on both sides, the same as the GitHub release (ISSUE-076)
       const me = window.APP_VERSION || "?", pc = data.live?.version || "";
@@ -665,10 +840,11 @@ async function openIdea(id) {
     ${qs.map(qCard).join("")}
     <div id="report" class="md faint">กำลังโหลดรายงาน…</div>`);
   try {
-    const md = (await gh(`workspace/ideas/${i.slug}/REPORT.md`)) || (await gh(`workspace/ideas/${i.slug}/KNOWLEDGE.md`));
+    const base = `workspace/${i.area || "ideas"}/${i.slug}/`;
+    const md = (await gh(`${base}REPORT.md`)) || (await gh(`${base}KNOWLEDGE.md`));
     const el = $("#report");
     if (el) {
-      el.classList.remove("faint"); el.dataset.base = `workspace/ideas/${i.slug}/`; el.dataset.slug = i.slug;
+      el.classList.remove("faint"); el.dataset.base = base; el.dataset.slug = i.slug;
       el.innerHTML = md ? DOMPurify.sanitize(marked.parse(md)) : `<div class="faint">ยังไม่มีรายงาน</div>`;
     }
   } catch (e) { const el = $("#report"); if (el) el.textContent = "โหลดรายงานไม่ได้"; }
@@ -698,8 +874,8 @@ function linkTarget(href, base, slug) {
   p = p.split("?")[0];
   try { p = decodeURIComponent(p); } catch {}
   p = p.replace(/\\/g, "/");
-  // a full path on the PC (D:/…/workspace/ideas/…) or a link that already names the idea folder
-  const at = p.search(/(^|\/)ideas\/[^/]+\//);
+  // a full path on the PC (D:/…/workspace/ideas|images|videos/…) or a link that already names the job folder
+  const at = p.search(/(^|\/)(ideas|images|videos)\/[^/]+\//);
   let full;
   if (at >= 0) full = "workspace/" + p.slice(at).replace(/^\//, "");
   else if (/^\/|^[a-z]:\//i.test(p)) full = base + p.replace(/^\/?([a-z]:\/)?/i, ""); // root-relative: the idea folder
@@ -709,7 +885,7 @@ function linkTarget(href, base, slug) {
     if (s === "..") { if (!out.length) return null; out.pop(); } else if (s && s !== ".") out.push(s);
   }
   // an older name of this idea's folder (same idea-NNNN number) → its folder now
-  if (slug && out[0] === "workspace" && out[1] === "ideas" && out[2] && out[2] !== slug) {
+  if (slug && out[0] === "workspace" && ["ideas", "images", "videos"].includes(out[1]) && out[2] && out[2] !== slug) {
     const num = (s) => (s.match(/^idea-(\d+)/) || [])[1];
     if (num(out[2]) && num(out[2]) === num(slug)) out[2] = slug;
   }
@@ -723,11 +899,14 @@ function scrollToFrag(box, frag) {
   if (hit) hit.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-async function ghBinary(path) {
+async function ghBinaryRaw(path) {
   if (MOCK) { const r = await fetch(`${MOCK}/${path}`); return r.ok ? r.blob() : null; }
+  // a read that hangs (weak signal, the phone waking from sleep) gives up after 20 s: it used to keep "loading" on for
+  // ever, so no refresh ran again until the app was closed and opened (ISSUE-256)
   const r = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/${path}?t=${Date.now()}`, {
     headers: { Authorization: `Bearer ${cfg.token}`, Accept: "application/vnd.github.raw", "X-GitHub-Api-Version": "2022-11-28" },
     cache: "no-store",
+    signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
   });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`GitHub ${r.status}`);
@@ -1281,6 +1460,16 @@ document.addEventListener("click", async (e) => {
     catch (err) { toast(err.message); t.disabled = false; }
   } else if (t.dataset.remote) {
     const id = Number(t.dataset.remote), on = t.dataset.on === "1";
+    // closing stops what the AI is doing right now: a stray tap must not do that (ISSUE-257) — tap again within 4 s
+    const busy = ["working", "starting"].includes(sessionOf(id)?.status);
+    if (!on && busy && !t.dataset.armed) {
+      t.dataset.armed = "1";
+      const was = t.textContent;
+      t.textContent = "แตะอีกครั้งเพื่อปิด — AI จะหยุดงานที่ทำอยู่";
+      t.classList.add("danger");
+      setTimeout(() => { if (t.isConnected) { delete t.dataset.armed; t.textContent = was; t.classList.remove("danger"); } }, 4000);
+      return;
+    }
     try { await send("remote", { id, on }); pendingRemote[id] = on; toast(on ? "ส่งคำสั่งเปิด session แล้ว" : "ส่งคำสั่งปิดแล้ว"); openIdea(id); }
     catch (err) { toast(err.message); }
   } else if (t.dataset.unpick) {
@@ -1335,8 +1524,12 @@ document.addEventListener("click", async (e) => {
     closeOverlay();
     render();
   } else if (t.id === "logout") {
-    if (confirm("ล้าง repo และ token ที่บันทึกไว้?")) { localStorage.clear(); location.reload(); }
-  } else if (t.id === "f-go") connect();
+    if (confirm("ล้างการจับคู่ repo และ token ที่บันทึกไว้?")) { localStorage.clear(); location.reload(); }
+  } else if (t.id === "repair") {
+    const v = prompt("วางรหัสจับคู่จากคอม (ตั้งค่า → มือถือและหลายเครื่อง → จับคู่มือถือ → คัดลอกรหัส)");
+    if (v) pair(v);
+  } else if (t.id === "p-go") pair($("#f-pair").value);
+  else if (t.id === "f-go") connect();
 });
 document.addEventListener("focusin", (e) => { if (e.target.id === "ask-text" || e.target.id === "idea-text") showPrev(e.target); });
 document.addEventListener("input", (e) => {
@@ -1360,6 +1553,12 @@ function redrawIdea(id) {
 }
 document.addEventListener("change", async (e) => {
   const el = e.target;
+  if (el.id === "conn-mode") {
+    cfg.mode = el.value; save("cfg", cfg);
+    lanHost = null; lanTried = 0; showVia();
+    await findLan(); renderMore(); refresh(true);
+    return;
+  }
   if (el.dataset.pick) {
     const k = el.dataset.pick, key = k === "add" ? "add" : Number(k);
     const files = [...(el.files || [])];
@@ -1398,15 +1597,43 @@ async function connect() {
   try {
     const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!r.ok) throw new Error(r.status === 404 ? "ไม่พบ repo (หรือ token ไม่มีสิทธิ์เข้า repo นี้)" : r.status === 401 ? "token ไม่ถูกต้อง" : `GitHub ${r.status}`);
-    cfg = { repo, token }; save("cfg", cfg);
+    cfg = { ...cfg, repo, token }; save("cfg", cfg);
     start();
   } catch (e) { err.textContent = e.message; }
 }
 
+// the QR on the PC opens ideaautopilot://pair?c=IA1-<base64url JSON>; the app shells hand it to window.onPair
+async function pair(raw) {
+  const err = $("#p-err");
+  try {
+    let c = String(raw || "").trim();
+    const m = c.match(/[?&]c=([^&\s]+)/);
+    if (m) c = decodeURIComponent(m[1]);
+    if (!c.startsWith("IA1-")) throw new Error("รหัสไม่ถูกต้อง — คัดลอกจากหน้า จับคู่มือถือ บนคอม");
+    if (!(window.crypto && crypto.subtle)) throw new Error("มือถือนี้เข้ารหัสไม่ได้ — ใช้ GitHub อย่างเดียวแทน");
+    const b = c.slice(4).replace(/-/g, "+").replace(/_/g, "/");
+    const j = JSON.parse(new TextDecoder().decode(b64dec(b + "=".repeat((4 - (b.length % 4)) % 4))));
+    const kid = [...new Uint8Array(await crypto.subtle.digest("SHA-256", b64dec(j.k)))].slice(0, 4).map((x) => x.toString(16).padStart(2, "0")).join("");
+    cfg = { ...cfg, lan: { k: j.k, h: j.h || [], p: j.p || 47822, m: j.m || "", kid }, mode: cfg.mode || "auto" };
+    if (j.r) { cfg.repo = j.r; if (j.t) cfg.token = j.t; }
+    save("cfg", cfg);
+    lanKey = null; lanHost = null; lanTried = 0; liveSig = "";
+    if (err) err.textContent = "กำลังหาคอม…";
+    const found = await findLan();
+    toast(found ? `จับคู่แล้ว — ต่อตรงกับ ${cfg.lan.m || "คอม"}` : hasGh() ? "จับคู่แล้ว — ตอนนี้ผ่าน GitHub (ต่อตรงได้เมื่ออยู่ WiFi เดียวกับคอม)" : "จับคู่แล้ว — ต่อคอมได้เมื่ออยู่ WiFi เดียวกัน");
+    if (err) err.textContent = "";
+    start();
+  } catch (e) {
+    if (err && !$("#setup").classList.contains("hidden")) err.textContent = e.message; else toast(e.message);
+  }
+}
+window.onPair = (code) => { pair(code); return true; };
+
 function start() {
   if (MOCK) cfg = { repo: "preview/mock", token: "mock" };
-  if (!cfg.repo || !cfg.token) { $("#setup").classList.remove("hidden"); $("#app").classList.add("hidden"); return; }
+  if (!(cfg.repo && cfg.token) && !cfg.lan) { $("#setup").classList.remove("hidden"); $("#app").classList.add("hidden"); return; }
   $("#setup").classList.add("hidden"); $("#app").classList.remove("hidden");
+  showVia();
   const cached = load("cache"); if (cached) { data = cached; render(); }
   refresh(true);
 }
@@ -1419,11 +1646,19 @@ window.addEventListener("resize", fitNav);
 new ResizeObserver(fitNav).observe(document.querySelector("nav"));
 // every 60 s; every 15 s while something sent is on its way or a chat is open (ISSUE-064)
 setInterval(() => {
-  if (document.hidden || !cfg.token) return;
-  const live = Object.keys(pendingAsk).length || Object.keys(pendingRemote).length || (data.live?.sessions || []).length;
+  if (document.hidden || !paired()) return;
+  // back home: look for the PC again now and then, so the phone switches to it by itself
+  if (!onLan() && hasLan() && Date.now() - lanTried > 60000) findLan();
+  // straight to the PC the "wait" above brings changes at once; the timer is only a safety net then
+  const live = !onLan() && (Object.keys(pendingAsk).length || Object.keys(pendingRemote).length || (data.live?.sessions || []).length);
   if (live || Date.now() - fetchedAt >= 58000) refresh(true);
 }, 15000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && cfg.token && Date.now() - fetchedAt > 20000) refresh(true); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !paired()) return;
+  if (hasLan()) { if (onLan()) watch(); else findLan(); }
+  if (Date.now() - fetchedAt > 10000) refresh(true);
+});
+window.addEventListener("online", () => { if (hasLan()) { lanHost = null; findLan().then(() => refresh(true)); } });
 start();
 </script>
 </body>

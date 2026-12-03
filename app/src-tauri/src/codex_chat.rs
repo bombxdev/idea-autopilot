@@ -19,7 +19,10 @@ use crate::remote::ChatAi;
 use crate::state::AppState;
 use crate::{db, workspace};
 
-const TURN_TIMEOUT_SECS: u64 = 30 * 60;
+/// A turn is stopped when Codex has printed nothing for this long (stuck), or after TURN_MAX_SECS in all — it was a
+/// flat 30 minutes, which killed long builds while they were still busy (ISSUE-255)
+const QUIET_SECS: u64 = 20 * 60;
+const TURN_MAX_SECS: u64 = 3 * 60 * 60;
 
 #[derive(Default)]
 struct Chat {
@@ -176,6 +179,7 @@ pub fn ask(app: &AppHandle, id: i64, text: &str, ai: &ChatAi) -> Result<(), Stri
     if !open {
         let lang = crate::lang::name(&crate::scheduler::idea_lang(&st, &idea));
         let _ = std::fs::write(dir.join("SESSION.md"), crate::remote::session_brief(id, &idea.title, &dir, lang));
+        crate::media::write_chat_brief(&st, &idea, &dir);
         // the owner takes over: stop the bot if it is working on this idea right now
         if st.rt.lock().current.as_ref().map(|c| c.idea_id) == Some(id) {
             if let Some(c) = st.rt.lock().cancel.clone() {
@@ -198,12 +202,14 @@ pub fn ask(app: &AppHandle, id: i64, text: &str, ai: &ChatAi) -> Result<(), Stri
         db::log_event(&st.db.lock(), "remote", Some(id), "เปิดแชตกับ Codex");
     }
     feed(app, id, format!("🙋 คุณ: {}", short(&crate::remote::shown(text), 400)), None);
+    crate::rounds::full_prompt(&app.state::<AppState>().db.lock(), id, &crate::remote::shown(text));
     let start_worker = {
         let mut m = CHATS.lock();
         let c = m.entry(id).or_default();
         c.stopped = false;
         c.queue.push_back((text.to_string(), ai.clone()));
         c.last_ai = ai.clone();
+        crate::remote::remember_chat_account(&app.state::<AppState>(), id, &ai.account);
         let go = !c.running;
         c.running = true;
         go
@@ -231,11 +237,14 @@ fn worker(app: &AppHandle, id: i64) {
             }
         };
         let Some((text, ai)) = next else { break };
-        if let Err(e) = turn(app, id, &text, &ai) {
+        // a failed turn is tried again, then handed to a backup (ISSUE-197; a limit goes to the backup at once, ISSUE-176)
+        let mut attempt = 1;
+        while let Err(e) = turn(app, id, &text, &ai) {
             feed(app, id, format!("⚠️ {e}"), Some("idle"));
-            // at the account's limit: the same message carries on with a backup account (ISSUE-176)
-            if e.starts_with("บัญชีนี้ชนลิมิต") && crate::remote::retry_on_backup(app, id, &text, &ai) {
-                return;
+            match crate::remote::after_failed_turn(app, id, &text, &ai, &e, attempt, stopped(id)) {
+                crate::remote::AfterFail::Retry => attempt += 1,
+                crate::remote::AfterFail::Handed => return,
+                crate::remote::AfterFail::Stop => break,
             }
         }
     }
@@ -291,11 +300,12 @@ fn turn(app: &AppHandle, id: i64, text: &str, ai: &ChatAi) -> Result<(), String>
     // tools (MCP): "always" ones and those picked for this idea with "/", described in TOOLS.md (ISSUE-171)
     let tools = crate::mcp::for_idea(&st.root, &crate::mcp::idea_tools(&st.db.lock(), id), &[]);
     crate::mcp::write_tools_md(&dir, &tools);
-    let mcp_cfg = crate::mcp::config_for(&st.root, &tools, &format!("chat{id}"), &[]);
+    let media: Vec<(String, serde_json::Value)> = crate::media::mcp_entry(&st, id).into_iter().collect();
+    let mcp_cfg = crate::mcp::config_for(&st.root, &tools, &format!("chat{id}"), &media);
 
     // the first message carries the session brief; later ones are just the message (the thread remembers)
     let fresh_prompt = format!(
-        "Idea #{id}: {title}\nRead SESSION.md in this folder first (how this chat works), then AGENTS.md (rules and context of this idea). Then do what the owner asks:\n\n{text}",
+        "Idea #{id}: {title}\nRead SESSION.md in this folder first (how this chat works), then AGENTS.md (rules and context of this idea), then MEDIA.md when it exists (how this idea's picture or video is made — follow it). Then do what the owner asks:\n\n{text}",
         title = idea.title
     );
     let run = |mode: Mode| -> Result<(), Failure> {
@@ -416,10 +426,13 @@ fn run_once(app: &AppHandle, id: i64, mut cmd: Command, prompt: &str, account_id
     let started = std::time::Instant::now();
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let done2 = done.clone();
+    let heard = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let heard2 = heard.clone();
     std::thread::spawn(move || {
         while !done2.load(std::sync::atomic::Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_secs(5));
-            if started.elapsed().as_secs() > TURN_TIMEOUT_SECS {
+            let now = started.elapsed().as_secs();
+            if now.saturating_sub(heard2.load(std::sync::atomic::Ordering::Relaxed)) > QUIET_SECS || now > TURN_MAX_SECS {
                 kill(&watch);
                 break;
             }
@@ -443,6 +456,7 @@ fn run_once(app: &AppHandle, id: i64, mut cmd: Command, prompt: &str, account_id
     let mut completed = false;
     let mut failure_text = String::new();
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        heard.store(started.elapsed().as_secs(), std::sync::atomic::Ordering::Relaxed);
         let Ok(ev) = serde_json::from_str::<Value>(&line) else { continue };
         if ev.get("type").and_then(Value::as_str) == Some("thread.started") {
             if let Some(t) = ev.get("thread_id").and_then(Value::as_str) {
@@ -458,6 +472,11 @@ fn run_once(app: &AppHandle, id: i64, mut cmd: Command, prompt: &str, account_id
         }
         if ev.get("type").and_then(Value::as_str) == Some("turn.completed") {
             completed = true;
+            // the turn's tokens go on the pictures it made (ISSUE-211); Codex counts cached input inside input_tokens
+            let u = &ev["usage"];
+            let total = u["input_tokens"].as_i64().unwrap_or(0) + u["output_tokens"].as_i64().unwrap_or(0);
+            let since = CHATS.lock().get(&id).map(|c| c.since).unwrap_or(0);
+            crate::media::settle_turn_tokens(&app.state::<AppState>(), id, since, total);
         }
     }
     let status = shared.lock().wait().ok();

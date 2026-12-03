@@ -1,0 +1,46 @@
+[
+  {
+    "id": "R037",
+    "category": "editing",
+    "name": "Pacing",
+    "condition": "sequence assembled",
+    "action": "allocate time for comprehension and reaction, cut on meaningful changes",
+    "positive_example": "hold reveal long enough to read",
+    "negative_example": "rapid cuts obscure clue",
+    "acceptance": "review at target speed",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R038",
+    "category": "editing",
+    "name": "Continuity",
+    "condition": "shot boundary",
+    "action": "preserve identity, props, position and state unless transition explains change",
+    "positive_example": "door remains open next shot",
+    "negative_example": "door resets without explanation",
+    "acceptance": "end/start state match",
+    "source_ids": [
+      "S03"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R039",
+    "category": "editing",
+    "name": "Loop ending",
+    "condition": "loop requested",
+    "action": "connect final frame or narrative beat to opening deliberately",
+    "positive_example": "last bell motivates opening",
+    "negative_example": "abrupt unrelated restart",
+    "acceptance": "loop connection visible",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  }
+]

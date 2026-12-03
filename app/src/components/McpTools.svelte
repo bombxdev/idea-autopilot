@@ -3,6 +3,7 @@
   // abilities. A bot run gets a tool only when a skill offered to that run needs it — every tool adds its whole list of
   // functions to every turn, so "always on" is a choice the owner makes knowingly.
   import Icon from "./Icon.svelte";
+  import { fmtDate, fmtTime, fmtDateTime } from "../lib/datefmt.svelte.js";
   import { onMount } from "svelte";
   import { api } from "../lib/api.js";
   import Bilingual from "./Bilingual.svelte";
@@ -157,7 +158,7 @@
   {/if}
   {#each shown as r (r.name)}
     <div class="card tool">
-      <div class="row wrap"><b class="grow">{r.title || r.name}</b><span class="faint small">{cats[r.category || "other"]}</span>{#if r.stars != null}<span class="faint small">★ {r.stars.toLocaleString()}</span>{/if}<span class="faint small">v{r.version} · {r.published?.slice(0, 10)}</span></div>
+      <div class="row wrap"><b class="grow">{r.title || r.name}</b><span class="faint small">{cats[r.category || "other"]}</span>{#if r.stars != null}<span class="faint small">★ {r.stars.toLocaleString()}</span>{/if}<span class="faint small">v{r.version} · {fmtDate(r.published)}</span></div>
       <div class="muted small"><Bilingual text={r.description} /></div>
       <div class="row wrap small"><span class="faint mono">{r.name}</span>{#if r.repo}<a href={r.repo} target="_blank" rel="noreferrer">source</a>{/if}
         <span class="grow"></span><button class="small" onclick={() => pick(r)}>ติดตั้ง…</button></div>

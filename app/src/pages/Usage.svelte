@@ -3,6 +3,8 @@
   // any range, with filters (agent, model, idea, stage, set) and PNG / PDF / CSV export. Aggregation happens here, on
   // the runs the backend returns for the period, so every filter answers instantly.
   import { onMount } from "svelte";
+  import { fmtDate, fmtTime, fmtDateTime } from "../lib/datefmt.svelte.js";
+  import DateField from "../components/DateField.svelte";
   import Icon from "../components/Icon.svelte";
   import { api } from "../lib/api.js";
   import { toast, stageLabel } from "../lib/store.svelte.js";
@@ -291,7 +293,7 @@
       const DQ = String.fromCharCode(34);
       const q = (s) => DQ + String(s ?? "").split(DQ).join(DQ + DQ) + DQ;
       const SRC = { chat: "แชต", bot: "บอท" };
-      const lines = cur.map((r) => [SRC[isChat(r) ? "chat" : "bot"], new Date(r.started * 1000).toLocaleString(), `#${r.idea_id} ${r.idea}`, r.stage, r.provider, r.account, r.model, r.effort, r.status, r.secs, r.input, r.output, r.cache_read, r.cache_write, total(r), r.cost.toFixed(4)].map(q).join(","));
+      const lines = cur.map((r) => [SRC[isChat(r) ? "chat" : "bot"], fmtDateTime(r.started), `#${r.idea_id} ${r.idea}`, r.stage, r.provider, r.account, r.model, r.effort, r.status, r.secs, r.input, r.output, r.cache_read, r.cache_write, total(r), r.cost.toFixed(4)].map(q).join(","));
       const text = "﻿" + [head.map(q).join(","), ...lines].join("\r\n");
       const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(text)));
       await save(`${fileBase}.csv`, "data:text/csv;base64," + b64);
@@ -326,8 +328,8 @@
         {#each PERIODS as [k, l]}<button class:on={period === k} onclick={() => { period = k; anchor = new Date(); }}>{l}</button>{/each}
       </div>
       {#if period === "range"}
-        <label class="row small">ตั้งแต่ <input type="date" id="u-from" bind:value={rangeFrom} /></label>
-        <label class="row small">ถึง <input type="date" id="u-to" bind:value={rangeTo} /></label>
+        <label class="row small">ตั้งแต่ <DateField id="u-from" bind:value={rangeFrom} /></label>
+        <label class="row small">ถึง <DateField id="u-to" bind:value={rangeTo} /></label>
       {:else}
         <div class="row nav">
           <button class="ghost" onclick={() => shift(-1)} aria-label="ช่วงก่อนหน้า"><Icon name="arrowLeft" /></button>

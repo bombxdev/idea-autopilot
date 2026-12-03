@@ -22,9 +22,14 @@ export async function loadReview() {
   if (first) save();
 }
 
-/// Finished (or failed, or ready to try) and not looked at since it last changed.
+// finished work counts as "waiting for you" for 3 days; older work stays on the board (พร้อมใช้ / จบแล้ว) but no longer
+// keeps the badge up forever (ISSUE-187: 24 old prototypes kept "เช้านี้" at 24 though nothing was new)
+const FRESH_SECS = 3 * 86400;
+
+/// Finished (or failed, or ready to try) in the last 3 days and not looked at since it last changed.
 export function needsReview(i) {
   if (!review.ready || !["done", "failed", "ready"].includes(i.status)) return false;
+  if (i.updated < nowS() - FRESH_SECS) return false;
   const seen = review.ids[i.id] ?? (i.status === "ready" ? 0 : review.from);
   return i.updated > seen;
 }
@@ -38,6 +43,7 @@ export function markReviewed(i) {
 export function inbox() {
   const live = store.ideas.filter((i) => !["archived", "deleted"].includes(i.status));
   const asking = live.filter((i) => questionsFor(i.id).length > 0);
-  const rest = live.filter((i) => !asking.includes(i) && needsReview(i)).sort((a, b) => b.updated - a.updated);
+  // a finished picture / video is looked at in the gallery, not reviewed like an idea (ISSUE-194)
+  const rest = live.filter((i) => !i.media_kind && !asking.includes(i) && needsReview(i)).sort((a, b) => b.updated - a.updated);
   return { asking, rest, count: asking.length + rest.length };
 }

@@ -1,0 +1,44 @@
+[
+  {
+    "id": "R034",
+    "category": "audio",
+    "name": "Dialogue timing",
+    "condition": "spoken line",
+    "action": "fit actual TTS duration within shot or extend/replan",
+    "positive_example": "speech ends before cut",
+    "negative_example": "speech clipped midword",
+    "acceptance": "audio interval inside timeline",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R035",
+    "category": "audio",
+    "name": "Sound cues",
+    "condition": "visible event",
+    "action": "synchronize cue with relevant contact or reveal; allow deliberate offset",
+    "positive_example": "impact cue at landing",
+    "negative_example": "impact sound before jump without intent",
+    "acceptance": "sync within configured tolerance",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R036",
+    "category": "audio",
+    "name": "Silence and music",
+    "condition": "emotional beat",
+    "action": "leave room for reaction; duck music under speech",
+    "positive_example": "brief silence before reveal",
+    "negative_example": "music masks dialogue",
+    "acceptance": "speech intelligible",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  }
+]

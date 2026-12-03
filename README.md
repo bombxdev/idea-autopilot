@@ -36,6 +36,13 @@
 
 4. **Android companion app:** download `IdeaAutopilot-mobile.apk` from Releases (allow installing unknown apps). It talks to your own private GitHub sync repo with a token you create; see the multi-device section.
 
+5. **macOS (Apple silicon or Intel):** download `IdeaAutopilot-<version>-macos-apple-silicon.dmg` (M1/M2/M3/M4) or `-macos-intel.dmg` from Releases, open it and drag **Idea Autopilot** into **Applications**. The app is free and not notarized by Apple, so the first open is blocked once:
+   1. Open Idea Autopilot from Applications — macOS says it could not verify the app → click **Done** (not Move to Trash).
+   2. Open **System Settings → Privacy & Security**, scroll down to “Idea Autopilot was blocked…” → **Open Anyway** → confirm with your password or Touch ID.
+   3. From then on it opens normally.
+
+   If macOS says the app **“is damaged and can't be opened”** (a download of v0.14.0 or older), cancel, drag it to Applications, then run once in Terminal: `xattr -dr com.apple.quarantine "/Applications/Idea Autopilot.app"`.
+
 Windows may show a SmartScreen warning for the installer (not signed yet): More info → Run anyway. You also need git and one logged-in AI agent (see the first-run steps below).
 
 Build: `cd app && npm install && npm run build`, then `cd src-tauri && cargo build --release --features tauri/custom-protocol`. Installer + portable zip: `powershell -ExecutionPolicy Bypass -File scripts\package.ps1`. Not code-signed yet, so Windows SmartScreen may warn (More info → Run anyway) — see `docs/SIGNING.md`. Signing policy and privacy: `docs/CODE_SIGNING_POLICY.md`.
@@ -60,6 +67,12 @@ Code signing: free code signing is being requested from [SignPath Foundation](ht
    อัปเดตทีหลังด้วย `scoop update idea-autopilot`
 2. **ตัวติดตั้ง:** โหลด `IdeaAutopilot-<เวอร์ชัน>-Setup.exe` จากหน้า [Releases](https://github.com/bombxdev/idea-autopilot/releases) แล้วดับเบิลคลิก
 3. **แบบพกพา:** โหลด `IdeaAutopilot-<เวอร์ชัน>-portable.zip` คลิกขวา → Properties → ติ๊ก **Unblock** → แตกไฟล์ แล้วเปิด `bin\idea-autopilot.exe`
+4. **macOS (ชิป Apple หรือ Intel):** โหลด `IdeaAutopilot-<เวอร์ชัน>-macos-apple-silicon.dmg` (M1/M2/M3/M4) หรือ `-macos-intel.dmg` จากหน้า Releases เปิดไฟล์แล้วลาก **Idea Autopilot** ไปไว้ใน **Applications** แอปนี้แจกฟรีและยังไม่ได้ลงทะเบียนกับ Apple เปิดครั้งแรกจึงถูกกันไว้หนึ่งครั้ง:
+   1. เปิด Idea Autopilot จาก Applications — macOS บอกว่าตรวจสอบแอปไม่ได้ → กด **Done** (ไม่ต้องกด Move to Trash)
+   2. เปิด **System Settings → Privacy & Security** เลื่อนลงไปที่ “Idea Autopilot was blocked…” → กด **Open Anyway** → ใส่รหัสผ่านหรือแตะ Touch ID
+   3. ครั้งต่อไปเปิดได้ตามปกติ
+
+   ถ้า macOS ขึ้นว่าแอป **“is damaged and can't be opened”** (ไฟล์รุ่น v0.14.0 หรือเก่ากว่า) ให้กด Cancel ลากแอปไปไว้ใน Applications แล้วรันใน Terminal หนึ่งครั้ง: `xattr -dr com.apple.quarantine "/Applications/Idea Autopilot.app"`
 
 ถ้า Windows ขึ้นหน้าเตือน SmartScreen (ยังไม่ได้เซ็นชื่อ) ให้กด More info → Run anyway ต้องมี git และ AI agent ที่ login แล้ว 1 ตัว (ดูขั้นตอนด้านล่าง)
 
@@ -71,7 +84,7 @@ Code signing: free code signing is being requested from [SignPath Foundation](ht
 3. หน้า **ยินดีต้อนรับ** จะตรวจเครื่องให้ว่ามี AI ตัวไหน: เลือกตัวที่จะใช้ (หรือปล่อยให้เลือกอัตโนมัติ) กด **ทดสอบสั่งงานจริง** เพื่อเช็กว่า login แล้ว ตั้งเวลางาน (บอทจะหลบช่วงนี้) ตั้งงบ แล้วกด **เริ่มใช้งาน** ทุกช่องมีค่าเริ่มต้นที่ใช้ได้เลย ปรับทีหลังได้ที่หน้า **ตั้งค่า**
 4. จดไอเดียแรกที่ช่องด้านบน หรือกด Ctrl+Shift+Space แล้วไปทำอย่างอื่นได้เลย
 
-ความปลอดภัย: บอททำงานเฉพาะในโฟลเดอร์ `workspace\ideas\<ไอเดีย>` ห้าม push/publish/deploy ห้ามสมัครบัญชี และห้ามจ่ายเงิน (กฎอยู่ใน `AGENTS.md` ของทุกไอเดีย) ระดับการกันต่างกันตาม AI: Claude มีรายการคำสั่งต้องห้าม, Codex รันใน sandbox แบบเขียนได้เฉพาะโฟลเดอร์ไอเดีย, Gemini/OpenCode/คำสั่งของคุณเองอาศัยกฎในคำสั่งงานเป็นหลัก — บน Windows ยังไม่ใช่ sandbox แท้ ควรใช้กับเครื่องส่วนตัว
+ความปลอดภัย: บอททำงานเฉพาะในโฟลเดอร์ของงานนั้น (`workspace\ideas\<ไอเดีย>`, งานภาพ `workspace\images\<งาน>`, งานวิดีโอ `workspaceideos\<งาน>`) ห้าม push/publish/deploy ห้ามสมัครบัญชี และห้ามจ่ายเงิน (กฎอยู่ใน `AGENTS.md` ของทุกไอเดีย) ระดับการกันต่างกันตาม AI: Claude มีรายการคำสั่งต้องห้าม, Codex รันใน sandbox แบบเขียนได้เฉพาะโฟลเดอร์ไอเดีย, Gemini/OpenCode/คำสั่งของคุณเองอาศัยกฎในคำสั่งงานเป็นหลัก — บน Windows ยังไม่ใช่ sandbox แท้ ควรใช้กับเครื่องส่วนตัว
 
 ## ใช้งาน
 
@@ -219,7 +232,7 @@ bin\ia.exe help
 - **ไม่มีข้อมูลของคุณติดไป:** zip มีแค่โปรแกรม, `ia.exe`, README และโฟลเดอร์ `data` ว่าง ทุกอย่างอื่น (กฎของบอท ไฟล์ไอเดีย ตารางงาน) สร้างใหม่ตอนเพื่อนเปิดใช้ครั้งแรก สคริปต์แพ็กจะรัน `scripts\privacy-check.ps1` ตรวจก่อนทุกครั้งว่าไม่มีชื่อผู้ใช้ path ในเครื่อง ชื่อบริษัท หรือไอเดียของคุณหลุดเข้าไป ถ้าเจอจะไม่สร้าง zip (ใส่คำที่อยากให้ตรวจเพิ่มไว้ใน `scripts\privacy-words.txt` ซึ่งไม่ถูก commit)
 - แอปมือถือ Android (`IdeaAutopilot-mobile.apk`) แยกไฟล์ต่างหาก ไม่อยู่ใน zip: โหลดจากหน้า Releases แล้วติดตั้ง (ต้องอนุญาต "ติดตั้งแอปที่ไม่รู้จัก") แอปไม่มีข้อมูลของใครติดมา ตอนเปิดครั้งแรกจะให้ใส่ GitHub private repo ที่ใช้เป็นโฟลเดอร์ sync ของคุณเอง และ fine-grained token (สิทธิ์ Contents: Read and write) token เก็บในมือถือและส่งไปที่ api.github.com เท่านั้น
 - เพื่อนต้องมี Windows 10/11, git และ AI agent อย่างน้อย 1 ตัว (ดูหัวข้อ "เริ่มใช้ครั้งแรก") และตั้งเวลางานของตัวเองตอนเปิดครั้งแรก
-- ถ้าจะแชร์ source ผ่าน git: `.gitignore` กันข้อมูลส่วนตัว (`data/`, `workspace/ideas/`, `brain/`) ไว้แล้ว แต่ประวัติ commit เก่าอาจมีไฟล์ที่เคยถูก commit ไว้ ให้ตรวจก่อน หรือแชร์เป็น zip แทน
+- ถ้าจะแชร์ source ผ่าน git: `.gitignore` กันข้อมูลส่วนตัว (`data/`, `workspace/ideas/`, `workspace/images/`, `workspace/videos/`, `brain/`) ไว้แล้ว แต่ประวัติ commit เก่าอาจมีไฟล์ที่เคยถูก commit ไว้ ให้ตรวจก่อน หรือแชร์เป็น zip แทน
 
 ## กฎการใช้โควต้า
 
@@ -237,6 +250,7 @@ bin\ia.exe help
 
 - `app/`: ตัวโปรแกรม (Tauri 2 + Rust + Svelte)
 - `workspace/ideas/<idea>/`: งานของแต่ละไอเดีย เช่น `REPORT.md`, `KNOWLEDGE.md`, `PLAN.md`, `prototype/` และ log ของแต่ละรอบ
+- `workspace/images/<งาน>/` และ `workspace/videos/<งาน>/`: งานสร้างภาพ/วิดีโอ โครงสร้างเดียวกับไอเดีย ไฟล์ผลงานอยู่ใน `media/` (วิดีโอเก็บโค้ด/สคริปต์ไว้ใน `src/`) ดูทั้งหมดได้ที่หน้า **แกลเลอรี**
 - `workspace/knowledge/`: คลังความรู้
 - `data/quota.db`: สถิติโควต้า รอบงาน และไอเดีย (SQLite) ส่งออกเป็น CSV ได้จากหน้าโควต้า
 - `docs/ISSUES.md`: รายการปัญหาที่เจอและวิธีแก้ของตัวแอป (ทุกครั้งที่แก้อะไรให้เพิ่มรายการ) ส่วนปัญหาของแต่ละไอเดียอยู่ใน `ISSUES.md` ในโฟลเดอร์ไอเดีย และดูได้ที่แท็บ “⚠ ปัญหา/วิธีแก้”

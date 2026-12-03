@@ -1,5 +1,6 @@
 <script>
   import IconText from "../components/IconText.svelte";
+  import { fmtDate, fmtTime, fmtDateTime } from "../lib/datefmt.svelte.js";
   import Icon from "../components/Icon.svelte";
   import { locale } from "../lib/i18n.js";
   import { ui } from "../lib/uilang.svelte.js";
@@ -54,7 +55,7 @@
   const ideasInLog = $derived([...new Map((data?.runs ?? []).map((r) => [r.idea_id, r.title])).entries()]);
   const events = $derived((data?.events ?? []).filter((e) => !ideaFilter || e.idea_id === ideaFilter));
 
-  const hm = (ts) => new Date(ts * 1000).toLocaleTimeString(locale(ui.lang), { hour: "2-digit", minute: "2-digit" });
+  const hm = (ts) => fmtTime(ts);
   const dur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} ชม. ${Math.round((s % 3600) / 60)} น.` : `${Math.max(1, Math.round(s / 60))} นาที`);
   // ---- daily timeline: zoom 1x (whole day) .. 48x (30 minutes across the width), scroll sideways, Ctrl+wheel zooms at the pointer
   const ZMAX = 48;
@@ -233,7 +234,7 @@
     {:else}
       {#each events as ev}
         <div class="ev row small">
-          <span class="time">{new Date(ev.ts * 1000).toLocaleString(locale(ui.lang), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+          <span class="time">{fmtDateTime(ev.ts, { short: true })}</span>
           <span class="chip">{ev.kind}</span>
           <span class="grow"><IconText text={ev.text} /></span>
           {#if ev.idea_id}<button class="ghost small" onclick={() => (store.openIdea = ev.idea_id)}>เปิด</button>{/if}

@@ -208,17 +208,86 @@ pub async fn scan_async(root: PathBuf, text: String) -> Result<Report, String> {
 
 // ---------- install / update ----------
 
-/// Install or update through `uv` (it brings its own Python 3.12+ when the machine has none).
-/// Blocking: call from `spawn_blocking`.
-fn install_blocking() -> Result<String, String> {
-    let uv = crate::providers::resolve_bin("uv").ok_or("NEED_UV")?;
-    let mut c = command(&uv);
-    c.args(["tool", "install", "--force", ZIP_URL]);
-    let (code, _) = capture(c, 900)?;
-    if code != Some(0) {
-        return Err("ติดตั้งไม่สำเร็จ (uv ตอบผิดพลาด) — ลองรันคำสั่งเองในเทอร์มินัล: uv tool install --force ".to_string() + ZIP_URL);
+/// uv: the app's own copy (docs.rs, downloaded on demand) or one on this machine.
+fn uv_bin(root: &Path) -> Option<PathBuf> {
+    crate::docs::uv(root).map(|u| u.0).or_else(|| crate::providers::resolve_bin("uv"))
+}
+
+/// Install or update through `uv` (ISSUE-196). Python is pinned to 3.12, which uv downloads by itself when the
+/// machine has none: an unpinned install takes the machine's newest Python, and a brand-new one (3.15) had no
+/// ready-made packages, so a part had to be compiled and failed without Visual C++. A second try uses only uv's own
+/// Python and no cache. uv's own words are kept (they used to be thrown away), explained in plain words, and the full
+/// output goes to `data/skill-scan/install.log`. Blocking: call from `spawn_blocking`.
+fn install_blocking(root: PathBuf) -> Result<String, String> {
+    let uv = uv_bin(&root).ok_or("NEED_UV")?;
+    let tries: [&[&str]; 2] = [&["--python", "3.12"], &["--python", "3.12", "--managed-python", "--no-cache"]];
+    let mut log = String::new();
+    for (n, extra) in tries.iter().enumerate() {
+        let mut c = command(&uv);
+        c.args(["tool", "install", "--force"]).args(*extra).arg(ZIP_URL);
+        let (code, out) = capture_all(c, 900)?;
+        log.push_str(&format!("## try {} : uv tool install --force {} {ZIP_URL}\nexit: {code:?}\n{out}\n", n + 1, extra.join(" ")));
+        if code == Some(0) {
+            write_log(&root, &log);
+            return version().ok_or_else(|| "ติดตั้งแล้วแต่ไม่พบคำสั่ง skillspector (ปิดแล้วเปิดโปรแกรมใหม่)".to_string());
+        }
     }
-    version().ok_or_else(|| "ติดตั้งแล้วแต่ไม่พบคำสั่ง skillspector (ปิดแล้วเปิดโปรแกรมใหม่)".to_string())
+    write_log(&root, &log);
+    Err(explain_failure(&log))
+}
+
+fn write_log(root: &Path, log: &str) {
+    let dir = root.join("data").join("skill-scan");
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("install.log"), log);
+}
+
+/// Like `capture`, keeping what the program printed on both outputs (uv says why it failed on stderr).
+fn capture_all(mut c: std::process::Command, secs: u64) -> Result<(Option<i32>, String), String> {
+    use std::io::Read;
+    c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).stdin(std::process::Stdio::null());
+    let mut child = c.spawn().map_err(|e| format!("เปิดโปรแกรมไม่ได้: {e}"))?;
+    let (mut o, mut e) = (child.stdout.take().ok_or("อ่านผลไม่ได้")?, child.stderr.take().ok_or("อ่านผลไม่ได้")?);
+    let ro = std::thread::spawn(move || { let mut b = Vec::new(); let _ = o.read_to_end(&mut b); b });
+    let re = std::thread::spawn(move || { let mut b = Vec::new(); let _ = e.read_to_end(&mut b); b });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s.code(),
+            Ok(None) if std::time::Instant::now() > deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("ใช้เวลาเกิน {secs} วินาที — เน็ตช้าหรือถูกบล็อก ลองใหม่อีกครั้ง"));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(er) => return Err(er.to_string()),
+        }
+    };
+    let out = String::from_utf8_lossy(&ro.join().unwrap_or_default()).into_owned() + &String::from_utf8_lossy(&re.join().unwrap_or_default());
+    Ok((code, out))
+}
+
+/// uv's failure in the owner's words: what most likely went wrong and what to do, plus uv's own error line.
+pub fn explain_failure(log: &str) -> String {
+    let low = log.to_lowercase();
+    let why = if low.contains("visual c++") || low.contains("link.exe") || low.contains("msvc") {
+        "ต้องคอมไพล์บางส่วนแต่เครื่องไม่มี Microsoft C++ Build Tools — ปกติไม่ควรเกิดเพราะโปรแกรมใช้ Python 3.12 แล้ว ลองกดติดตั้งอีกครั้ง"
+    } else if low.contains("certificate") || low.contains("ssl") || low.contains("tls") || low.contains("unknownissuer") {
+        "เครื่องต่อเน็ตผ่านระบบตรวจ HTTPS/proxy ขององค์กร uv จึงไม่เชื่อใบรับรอง — ลองใช้เน็ตบ้าน/มือถือ หรือให้ไอทีอนุญาต github.com, pypi.org, files.pythonhosted.org"
+    } else if low.contains("access is denied") || low.contains("os error 5") || low.contains("os error 32") || low.contains("being used by another process") {
+        "ไฟล์ถูกล็อก (โปรแกรมป้องกันไวรัส หรือ skillspector กำลังทำงานอยู่) — ปิดหน้าต่างที่เกี่ยวข้อง หรือยกเว้นโฟลเดอร์ uv ในโปรแกรมป้องกันไวรัส แล้วกดติดตั้งอีกครั้ง"
+    } else if low.contains("dns") || low.contains("timed out") || low.contains("failed to fetch") || low.contains("connection") || low.contains("network") || low.contains("404") {
+        "ดาวน์โหลดไม่สำเร็จ (เน็ตหลุด ช้า หรือถูกไฟร์วอลล์บล็อก github.com / pypi.org) — ตรวจเน็ตแล้วกดติดตั้งอีกครั้ง"
+    } else if low.contains("no interpreter") || low.contains("python") && low.contains("not found") {
+        "หา/ดาวน์โหลด Python 3.12 ไม่ได้ — ตรวจเน็ตแล้วกดติดตั้งอีกครั้ง"
+    } else {
+        "uv ติดตั้งไม่สำเร็จ"
+    };
+    let err = log.lines().rev().find(|l| { let t = l.trim_start().to_lowercase(); t.starts_with("error") || t.starts_with("caused by") || t.starts_with("cause") }).map(|l| l.trim().chars().take(220).collect::<String>());
+    match err {
+        Some(e) => format!("ติดตั้งไม่สำเร็จ: {why} · uv บอกว่า: {e} · รายละเอียดเต็มอยู่ที่ data/skill-scan/install.log"),
+        None => format!("ติดตั้งไม่สำเร็จ: {why} · รายละเอียดเต็มอยู่ที่ data/skill-scan/install.log"),
+    }
 }
 
 fn num_version(v: &str) -> Vec<u64> {
@@ -274,7 +343,7 @@ pub async fn status(app: &AppHandle, refresh_latest: bool) -> Value {
         "latest": latest,
         "latest_at": latest_at,
         "update": installed.as_deref().is_some_and(|i| !latest.is_empty() && is_newer(&latest, i)),
-        "uv": crate::providers::resolve_bin("uv").is_some(),
+        "uv": uv_bin(&app.state::<AppState>().root).is_some(),
         "busy": BUSY.load(Ordering::SeqCst),
         "checked": checked,
         "total": total,
@@ -316,7 +385,18 @@ pub async fn install_and_rescan(app: AppHandle) -> Result<String, String> {
     if BUSY.swap(true, Ordering::SeqCst) {
         return Err("กำลังทำงานอยู่ รอสักครู่".into());
     }
-    let res = tauri::async_runtime::spawn_blocking(install_blocking).await.map_err(|e| e.to_string()).and_then(|r| r);
+    let root = app.state::<AppState>().root.clone();
+    // no uv on this machine: the app brings its own (pinned, checked download — the same one the document tools use)
+    let res = if uv_bin(&root).is_none() {
+        app.state::<AppState>().push_log("[skillspector] ไม่พบ uv ในเครื่อง — กำลังดาวน์โหลด uv ให้".into());
+        crate::docs::install(&root, "uv", &crate::video::recipes(&root).uv).await.map_err(|e| format!("ดาวน์โหลด uv ไม่สำเร็จ: {e:#}"))
+    } else {
+        Ok(())
+    };
+    let res = match res {
+        Ok(()) => tauri::async_runtime::spawn_blocking(move || install_blocking(root)).await.map_err(|e| e.to_string()).and_then(|r| r),
+        Err(e) => Err(e),
+    };
     if let Ok(v) = &res {
         app.state::<AppState>().push_log(format!("[skillspector] พร้อมใช้ v{v}"));
         let _ = app.emit("skills-changed", ());
@@ -335,7 +415,8 @@ pub fn start(app: AppHandle) {
             let st = app.state::<AppState>();
             let auto = db::get_setting(&st.db.lock(), "ss_auto").as_deref() != Some("0");
             let installed = tauri::async_runtime::spawn_blocking(version).await.ok().flatten().is_some();
-            if !installed && auto && crate::providers::resolve_bin("uv").is_some() {
+            // uv comes along when missing (install_and_rescan), so a machine without it gets the checker too
+            if !installed && auto {
                 let tried: i64 = db::get_setting(&st.db.lock(), "ss_install_tried").and_then(|v| v.parse().ok()).unwrap_or(0);
                 if db::now() - tried > RETRY_INSTALL_AFTER {
                     let _ = db::set_setting(&st.db.lock(), "ss_install_tried", &db::now().to_string());
@@ -387,6 +468,17 @@ pub async fn skillspector_rescan(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_install_says_why_in_plain_words() {
+        let ssl = explain_failure("## try 1\nerror: Failed to fetch: `https://pypi.org/simple/rich/`\n  Caused by: invalid peer certificate: UnknownIssuer\n");
+        assert!(ssl.contains("proxy") && ssl.contains("UnknownIssuer"), "{ssl}");
+        let cpp = explain_failure("error: Failed to build `tree-sitter==0.26.0`\nerror: Microsoft Visual C++ 14.0 or greater is required.");
+        assert!(cpp.contains("Build Tools") && cpp.contains("Visual C++ 14.0"), "{cpp}");
+        let lock = explain_failure("error: failed to remove file: Access is denied. (os error 5)");
+        assert!(lock.contains("Access is denied") && lock != explain_failure("x"), "{lock}");
+        assert!(explain_failure("something odd").contains("install.log"));
+    }
 
     #[test]
     fn versions_compare_numerically() {

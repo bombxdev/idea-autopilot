@@ -335,10 +335,16 @@ fn pct(v: &Value) -> String {
 fn fmt_status(v: &Value) -> String {
     let d = &v["decision"];
     let state = if v["paused"].as_bool() == Some(true) { "⏸ พักอยู่" } else if d["allow"].as_bool() == Some(true) { "▶ ทำงานได้" } else { "⏳ รออยู่" };
-    let mut o = format!(
-        "{state} — {}\nโควต้าสัปดาห์ {} (กันให้งาน {}, บอทใช้ได้อีก {})\n5 ชม.: {} / เพดาน {}",
-        s(&d["reason"]), pct(&d["week_pct"]), pct(&d["reserve"]), pct(&d["bot_budget"]), pct(&d["five_pct"]), pct(&d["five_cap"])
-    );
+    let lines: Vec<String> = v["quota_lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(|x| x.trim().to_string())).collect();
+    let mut o = if lines.is_empty() {
+        format!(
+            "{state} — {}\nโควต้าสัปดาห์ {} (กันให้งาน {}, บอทใช้ได้อีก {})\n5 ชม.: {} / เพดาน {}",
+            s(&d["reason"]), pct(&d["week_pct"]), pct(&d["reserve"]), pct(&d["bot_budget"]), pct(&d["five_pct"]), pct(&d["five_cap"])
+        )
+    } else {
+        // one line per account (ISSUE-193)
+        format!("{state} — {}\n{}", s(&d["reason"]), lines.join("\n"))
+    };
     if let Some(c) = v["current"].as_object() {
         o += &format!("\nกำลังทำ: #{} {} — {}", c["idea_id"], s(&c["title"]), s(&c["stage"]));
     }

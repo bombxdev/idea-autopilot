@@ -13,8 +13,11 @@ that was found in `app/src-tauri/src` (audit of 2026-11-21) and what each one do
 | package to share | `sh scripts/package.sh` → `dist/IdeaAutopilot-<v>-macos-<arch>.dmg` | `sh scripts/package.sh` → `.AppImage` + `.deb` |
 | phone app (Android) | `sh scripts/build-apk.sh` | same |
 
-All free. The macOS `.dmg` is not signed or notarized (that needs a paid Apple Developer account): the first time,
-right-click the app → Open. The `ia` CLI ships next to the app (Tauri `externalBin`), where the app looks for it.
+All free. The macOS app is signed **ad-hoc** (`bundle.macOS.signingIdentity: "-"` in `tauri.conf.json`), not
+notarized (that needs a paid Apple Developer account). Unsigned, a downloaded app was reported as "damaged" with no way
+to open it but Terminal (`xattr`); ad-hoc signed, the first open says Apple could not verify it, and
+System Settings → Privacy & Security → **Open Anyway** opens it (ISSUE-182). Right-click → Open no longer works on
+macOS 15+. The `ia` CLI ships next to the app (Tauri `externalBin`), where the app looks for it.
 
 CI: `.github/workflows/bundles.yml` builds Windows x64 and Windows ARM64 (two separate NSIS installers; the ARM64 one
 runs on GitHub's free `windows-11-arm` runner, which exists for public repositories only), macOS (Apple silicon + Intel `.dmg`) and Linux

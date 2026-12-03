@@ -23,7 +23,7 @@
     const list = [
       { v: split.user, c: "var(--blue)", label: "คุณใช้" },
       { v: split.bot, c: "var(--teal)", label: "บอทใช้" },
-      { v: reserve, c: "var(--amber)", label: "กันไว้ให้งาน", dash: true },
+      { v: reserve, c: "var(--amber)", label: "กันไว้ให้คุณ", dash: true },
       { v: avail, c: "var(--line-2)", label: "บอทใช้ได้อีก" },
     ];
     let off = 0;
@@ -38,6 +38,11 @@
 
 <div class="plan">
   {#if title}<div class="ptitle"><b>{title}</b></div>{/if}
+  {#if limit !== "window"}
+    <!-- no weekly window: hours shown as a percent meant nothing (ISSUE-193) -->
+    <div class="card"><b>{limit === "daily" ? "ลิมิตรายวัน" : "จ่ายตามใช้"}</b>
+      <div class="muted small">{limit === "daily" ? "ไม่มีโควต้ารายสัปดาห์ — บอทหยุดเองเมื่อชนลิมิตของวัน" : "ไม่มีโควต้ารายสัปดาห์ — เสียเงินตามที่ใช้ บอทใช้ได้ไม่เกินชั่วโมงที่ตั้งไว้ต่อสัปดาห์ (ตั้งค่า → โควต้า)"} · ไม่นับรวมในกราฟโควต้า</div></div>
+  {:else}
   <div class="card ringcard">
     <svg viewBox="0 0 180 180" width="170" height="170">
       <circle cx="90" cy="90" r={R} fill="none" stroke="var(--bg-2)" stroke-width="20" />
@@ -55,6 +60,7 @@
       <div class="faint small">รีเซ็ต {clock(snap?.week_reset)} (อีก {hours(d?.hours_to_reset ?? 0)})</div>
     </div>
   </div>
+  {/if}
 
   <div class="card decide">
     <div class="row"><span class="dot" class:ok={d?.allow}></span><b class="grow">{d?.allow ? "บอททำงานได้" : "บอทรออยู่"}</b>
@@ -69,8 +75,10 @@
       {:else}
         <span>ลิมิตของค่าย</span><b>{limit === "daily" ? "นับเป็นรายวัน (ไม่มีรอบ 5 ชม./สัปดาห์)" : "จ่ายตามใช้ (ไม่มีรอบ 5 ชม./สัปดาห์)"}</b>
       {/if}
-      <span>บอทใช้วันนี้</span><b>{pct(d?.bot_used_today, 1)} / {pct(d?.today_allowance, 1)}</b>
-      <span>กันไว้ให้งานคุณ</span><b>{shared ? pct(d?.reserve, 1) : "ไม่ต้องกัน (บัญชีของบอท)"}</b>
+      {#if limit === "window"}
+        <span>บอทใช้วันนี้</span><b>{pct(Math.max(0, d?.bot_used_today ?? 0))} · ใช้ได้อีกวันนี้ {pct(Math.max(0, (d?.today_allowance ?? 0) - (d?.bot_used_today ?? 0)))}</b>
+        <span>กันไว้ให้คุณ</span><b>{pct(Math.max(0, Math.min(100 - (d?.week_pct ?? 0), d?.reserve ?? 0)))}</b>
+      {/if}
     </div>
     {#each lines as l}<div class="small faint"><IconText text={l} /></div>{/each}
   </div>

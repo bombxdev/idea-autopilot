@@ -63,6 +63,24 @@ pub fn replacement(st: &AppState, idea_id: i64, primary: &str, same_kind: Option
     None
 }
 
+/// The backup to use after the primary kept failing (ISSUE-197): like `replacement`, but the primary itself is not
+/// "available" any more — it just failed three times in a row. None when switching is off ("wait") or none is free.
+pub fn after_failure(st: &AppState, idea_id: i64, primary: &str) -> Option<String> {
+    let c = st.db.lock();
+    let m = mode(&c);
+    if m == "wait" {
+        return None;
+    }
+    let ch = chain(&c, idea_id, primary);
+    if let Some(a) = ch.iter().skip(1).find(|a| a.as_str() != primary && available(st, &c, a)) {
+        return Some(a.clone());
+    }
+    if m == "auto" {
+        return crate::accounts::usable(&c).into_iter().map(|a| a.id).find(|a| a != primary && available(st, &c, a));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

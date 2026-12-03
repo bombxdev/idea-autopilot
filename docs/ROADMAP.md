@@ -88,3 +88,36 @@ Built now: roles with personas (ISSUE-122), popular MCP tools (ISSUE-123). Next,
 | **Onboarding tour** (30 s, skippable) and sample idea | New users see value in the first minute | Before the next public announcement |
 | **Health dashboard**: one card "everything OK?" (logins, quota reads, tools reachable, last run) with fix buttons | Fewer silent stalls (see ISSUE-056/058) | When a user reports a stall again |
 
+
+## Media generation (images / video) — to-do board, planned 2026-11-28
+How to use this list: the owner says which item to start → it becomes **▶ doing**, and when it ships → **✅ vX.Y**.
+Rule for all items: the **app** calls the image/video service (like `ia shot`), not the AI — keys stay in the app,
+cost is recorded in one ledger (`media_jobs`), free routes first, paid only with the owner's own key.
+
+| Status | Item | Notes | Start when |
+|---|---|---|---|
+| ✅ next release | **Phase 1 — free first**: `ia gen-image` + MCP `generate_image` for every AI; providers Codex image_gen (ChatGPT plan, no key) → Cloudflare Workers AI FLUX schnell (free ~500/day) → Pollinations (no key); results in `<idea>/media/`; code-made video (ffmpeg / Manim / Motion Canvas) recipe; Settings card; idea "Media" tab; small previews for the phone | ISSUE-183 | now |
+| ☐ todo | **fal.ai key** — one key for Flux / Seedream / Nano Banana (images) and Kling / Seedance / Veo / Wan (video); queue: submit → poll; price estimate before sending | prepaid credits, no free tier | the owner has a fal key and wants real video |
+| ☐ todo | **Money guard** — monthly cap + ask before a job dearer than a set amount (tap-to-answer question) + spending summary from `media_jobs` | owner chose "cap per month + ask before expensive jobs" | together with the first paid provider |
+| ☐ todo | **Direct providers** — Gemini API (Nano Banana, Veo 3.1 Lite/Fast), Kling official (JWT), BytePlus ModelArk (Seedance), then Replicate / MiniMax / Runway / Luma as needed | Veo 3.1 Lite ≈ $0.05/s; no free API tier for Gemini images/Veo | the owner has that service's key |
+| ☐ todo | **Play video inside the app** — Tauri asset protocol limited to the workspace | today videos open in the PC's player | when generated videos are common |
+| ☐ todo | **Local generation with a GPU** — stable-diffusion.cpp or ComfyUI via `tool_recipes.json`: FLUX/SDXL images, Wan 2.2 5B video (≥ 8 GB VRAM) | CPU only is too slow for video | a machine with a suitable GPU |
+| ☐ todo | **Dashboard / 3D studio shows media jobs** in progress | | after phase 2 |
+| ☐ todo | **Animals not in the engine yet (bird, fish, crocodile…)** — Fluent Emoji Flat SVG (Microsoft, MIT, ~140 animals) as a whole-body sprite: hop to walk, lean to run, squash + zzz to sleep, flip to turn; credits line in the film | research in ISSUE-238 / `docs/VIDEO-GUIDE.md` §6; OpenMoji is CC BY-SA (share-alike), keep it out | when a story asks for an animal we don't have |
+| ☐ todo | **3D animals with real walk cycles** — Quaternius low-poly animated animals (CC0, glTF) in toon3d / blockfilm; slopes (`hill`) and changing props in 3D | 2D got both in ISSUE-238 | when 3D styles are used for stories |
+| ☐ todo | **Polish each animal like the rabbit** — one body plan per family (hopper done; next: bird, reptile with a long tail, primate upright) and a signature-feature checklist per species checked on the picture sheet | rabbit `hop` plan in ISSUE-238 | one family at a time |
+
+## Super Autopilot ("Become a better me") — to-do board, planned 2026-11-28
+
+The bot keeps improving things by itself with leftover quota: think (scout + research, why with sources) → prove (a module
+on its own git branch, measured against a pass rule) → the owner keeps / unplugs / drops. Every piece stands alone
+(Power Rangers): unplugging one never breaks the core or the other modules.
+
+| Status | Item | Notes | Start when |
+|---|---|---|---|
+| ✅ next release | **Phase 1 — improve what was built**: scout finished ideas (play, read, research) → ≤ 3 cards; rank impact×confidence÷cost; small cheap ones may start alone (setting); trial in a git worktree branch `try/p<id>-…`; RESULT.json; keep = merge, unplug = revert, put back, drop | ISSUE-186 | now |
+| ✅ next release | **Phase 2 — new ideas**: once a day, research from the owner's interests → "new idea" cards; only added when the owner taps รับ | ISSUE-186 | now |
+| ☐ todo | **Phase 3 — the app itself (creator only)**: enabled only with a creator flag file (`data/creator`), stripped from the public export; works in a worktree branch `super/<slug>` of the app repo; never deploys or pushes; "keep" opens a review in a Claude session | creator only, not for users | after phase 1 has run for a while |
+| ☐ todo | **Phase 4 — Plug & Play plugins + community**: plugin manifest + hook points in the app, import/export a plugin, share in a community (each person runs it with their own AI accounts) | builds on phase 3's module rules | when the app opens to other builders |
+| ☐ todo | **Measure over time**: re-run a kept module's metric weekly; suggest unplugging one that stopped paying off | | after enough kept modules |
+| ☐ todo | **Phone + Telegram**: proposal / result cards with the same two buttons | phone stores little: cards only | after phase 1 is in daily use |

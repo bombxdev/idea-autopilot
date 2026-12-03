@@ -34,6 +34,9 @@ pub struct CurrentRun {
     pub model: String,
     /// the account this run uses ("" = the single AI chosen in settings)
     pub account: String,
+    /// the account's id (account above is its name) — the quota split knows which account the app works on (ISSUE-193)
+    #[serde(default)]
+    pub account_id: String,
 }
 
 #[derive(Default)]

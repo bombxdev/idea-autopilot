@@ -21,7 +21,7 @@ OUT = os.path.join(SRC, "lib", "i18n")
 THAI = re.compile(r"[฀-๿]")
 SKIP_JS = ("i18n.js", "mock.js", "uitrans.js")
 # Rust files whose Thai text is for the AI or for other channels, not for the interface
-SKIP_RS = ("prompts.rs", "workspace.rs", "chat.rs", "agents.rs", "bin")
+SKIP_RS = ("steer.rs", "prompts.rs", "workspace.rs", "chat.rs", "agents.rs", "bin", "filmcraft.rs")  # filmcraft: rubric notes for the AI (ISSUE-279)
 
 def norm(s):
     return re.sub(r"\s+", " ", s).strip()

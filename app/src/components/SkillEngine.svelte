@@ -28,13 +28,17 @@
     };
   });
 
+  // why the last install failed, kept in the box (a toast was gone before it could be read) (ISSUE-196)
+  let installErr = $state("");
   async function install() {
     working = true;
+    installErr = "";
     try {
       const v = await api.skillspectorInstall();
       toast(`พร้อมใช้ SkillSpector v${v}`, "ok");
     } catch (e) {
-      toast(String(e) === "NEED_UV" ? "ต้องมีโปรแกรม uv ก่อน (ดูคำแนะนำในกล่อง)" : String(e), "err");
+      installErr = String(e) === "NEED_UV" ? "หา uv ไม่เจอและดาวน์โหลดไม่สำเร็จ — ติดตั้งเอง: winget install --id astral-sh.uv แล้วเปิดโปรแกรมใหม่" : String(e);
+      toast("ติดตั้ง SkillSpector ไม่สำเร็จ — ดูสาเหตุในกล่อง", "err");
     }
     working = false;
     load(true);
@@ -70,17 +74,16 @@
       {:else}
         <span class="chip amber">ยังไม่ได้ติดตั้ง</span>
         <span class="grow"></span>
-        {#if s.uv}
-          <button class="primary small" disabled={working || s.busy} onclick={install}>{working || s.busy ? "กำลังติดตั้ง… (1-2 นาที)" : "ติดตั้งเลย (ฟรี)"}</button>
-        {/if}
+        <button class="primary small" disabled={working || s.busy} onclick={install}>{working || s.busy ? "กำลังติดตั้ง… (1-3 นาที)" : installErr ? "ลองติดตั้งอีกครั้ง" : "ติดตั้งเลย (ฟรี)"}</button>
       {/if}
     </div>
     {#if !s.installed}
       <div class="faint">
         ตอนนี้สกิลถูกตรวจด้วยตัวสแกนในโปรแกรมเท่านั้น SkillSpector เป็นตัวตรวจจากภายนอกที่ลึกกว่า (prompt injection, การขโมยข้อมูล, supply chain ฯลฯ)
         ทำงานในเครื่องคุณ ไม่รันสกิล ไม่ส่งเนื้อหาสกิลออกไปไหน
-        {#if s.uv}โปรแกรมจะติดตั้งให้เองเมื่อเปิดครั้งแรก หรือกดปุ่มด้านบน{:else}ต้องติดตั้ง <code>uv</code> ก่อน (ฟรี): <code>winget install --id astral-sh.uv</code> แล้วเปิดโปรแกรมใหม่{/if}
+        โปรแกรมจะติดตั้งให้เองเมื่อเปิดครั้งแรก หรือกดปุ่มด้านบน{#if !s.uv} (เครื่องนี้ยังไม่มี <code>uv</code> — โปรแกรมจะดาวน์โหลดให้เอง){/if}
       </div>
+      {#if installErr}<div class="ierr">{installErr}</div>{/if}
     {:else}
       <div class="faint">โปรแกรมเช็กต้นทางบน GitHub ทุก 12 ชม. ถ้ามีรุ่นใหม่จะขึ้นปุ่มอัปเดตให้ — ทุกเครื่องอัปเดตเองได้ สกิลที่ไม่ผ่านการตรวจจะไม่ถูกเสนอให้บอท</div>
     {/if}
@@ -93,4 +96,5 @@
   .chip.teal { color: var(--teal); }
   .chip.amber { color: var(--amber); }
   .faint { color: var(--text-3); }
+  .ierr { margin-top: 6px; border: 1px solid var(--red); border-radius: 8px; padding: 6px 10px; color: var(--red); overflow-wrap: anywhere; }
 </style>

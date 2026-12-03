@@ -227,7 +227,9 @@ pub fn env_with_secret(a: &Account, root: &Path) -> Vec<(String, String)> {
         env.push(("ANTHROPIC_AUTH_TOKEN".into(), k));
         env.push(("ANTHROPIC_BASE_URL".into(), crate::omniroute::base(a)));
     } else if a.uses_key() {
-        if let (Some(v), Some(k)) = (crate::catalog::vendor(&a.vendor_id()), secret(root, &a.id)) {
+        // a local model's server takes any key: none given = a placeholder (local_ai.rs)
+        let k = secret(root, &a.id).or_else(|| crate::local_ai::is(a).then(|| crate::local_ai::NO_KEY.to_string()));
+        if let (Some(v), Some(k)) = (crate::catalog::vendor(&a.vendor_id()), k) {
             env.extend(crate::catalog::key_env(v, &k, &a.base_url));
         }
     }

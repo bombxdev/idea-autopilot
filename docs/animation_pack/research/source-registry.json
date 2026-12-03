@@ -1,0 +1,86 @@
+[
+  {
+    "id": "S01",
+    "title": "Lasseter (1987), Principles of Traditional Animation Applied to 3D Computer Animation",
+    "url": "https://users.cs.northwestern.edu/~animation/Lasseter_1987.pdf",
+    "status": "metadata and abstract verified",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S02",
+    "title": "He, Cohen & Salesin (1996), The Virtual Cinematographer",
+    "url": "https://grail.cs.washington.edu/wp-content/uploads/2015/08/he-1996-tvc.pdf",
+    "status": "abstract verified",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S03",
+    "title": "Tian, Yang & Wu (2025), Script-to-Storyboard",
+    "url": "https://www.sciopen.com/article/10.26599/CVM.2025.9450322",
+    "status": "publisher abstract verified",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S04",
+    "title": "Papalampidi, Keller & Lapata (2019), Movie Plot Analysis via Turning Point Identification",
+    "url": "https://aclanthology.org/D19-1180/",
+    "status": "abstract verified",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S05",
+    "title": "Reagan et al. (2016), Emotional Arcs",
+    "url": "https://doi.org/10.1140/epjds/s13688-016-0093-1",
+    "status": "candidate; verify",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S06",
+    "title": "HumanML3D",
+    "url": "https://github.com/EricGuo5513/HumanML3D",
+    "status": "candidate; verify",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S07",
+    "title": "MovieNet",
+    "url": "https://movienet.github.io/",
+    "status": "candidate; verify",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S08",
+    "title": "Twist-Centred Story Generation",
+    "url": "https://aisb.org.uk/wp-content/uploads/2019/12/AISB02_Creativity.pdf#page=91",
+    "status": "candidate; verify",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S09",
+    "title": "Reviewing and Updating the 12 Principles of Animation",
+    "url": "https://doi.org/10.1177/1746847720969919",
+    "status": "candidate; verify",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S10",
+    "title": "CineScale",
+    "url": "https://doi.org/10.1016/j.dib.2021.107002",
+    "status": "candidate; verify",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S11",
+    "title": "MovieShots",
+    "url": "https://movienet.github.io/projects/eccv20shot.html",
+    "status": "candidate; verify",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  },
+  {
+    "id": "S12",
+    "title": "Sc2St repository",
+    "url": "https://github.com/hopeisme/Sc2St",
+    "status": "repository verified; underlying video access required",
+    "license": "Verify article, code and dataset rights separately before reuse; no source assets bundled"
+  }
+]

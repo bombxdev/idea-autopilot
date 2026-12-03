@@ -1,0 +1,596 @@
+[
+  {
+    "id": "R001",
+    "category": "animation",
+    "name": "Squash and stretch",
+    "condition": "deformable impact",
+    "action": "compress along impact axis and compensate perpendicular scale; restore shape",
+    "positive_example": "ball flattens then rebounds",
+    "negative_example": "ball remains flattened",
+    "acceptance": "shape recovers and volume proxy stays bounded",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R002",
+    "category": "animation",
+    "name": "Anticipation",
+    "condition": "readable deliberate action",
+    "action": "show preparation pose before main action unless surprise requires concealment",
+    "positive_example": "bend before jump",
+    "negative_example": "idle instantly becomes airborne",
+    "acceptance": "preparation precedes action",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R003",
+    "category": "animation",
+    "name": "Staging",
+    "condition": "important action",
+    "action": "make silhouette and focal action legible",
+    "positive_example": "hand holding key separated from body",
+    "negative_example": "key hidden behind torso",
+    "acceptance": "focal action visible",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R004",
+    "category": "animation",
+    "name": "Pose to pose",
+    "condition": "planned action",
+    "action": "define start, extreme, contact and recovery poses then interpolate",
+    "positive_example": "jump has takeoff and landing",
+    "negative_example": "random intermediate poses",
+    "acceptance": "key poses ordered",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R005",
+    "category": "animation",
+    "name": "Follow through",
+    "condition": "body stops with flexible appendages",
+    "action": "allow dependent parts to settle after core stops",
+    "positive_example": "scarf settles after halt",
+    "negative_example": "scarf freezes instantly",
+    "acceptance": "dependent motion decays",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R006",
+    "category": "animation",
+    "name": "Slow in and out",
+    "condition": "controlled movement",
+    "action": "choose easing suited to force and intent",
+    "positive_example": "gentle reach accelerates then slows",
+    "negative_example": "robotic constant speed for gentle reach",
+    "acceptance": "velocity transition appropriate",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R007",
+    "category": "animation",
+    "name": "Arcs",
+    "condition": "joint or thrown object moves",
+    "action": "use curved path consistent with pivot or gravity",
+    "positive_example": "hand swings on shoulder arc",
+    "negative_example": "hand moves through torso",
+    "acceptance": "path respects reach",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R008",
+    "category": "animation",
+    "name": "Secondary action",
+    "condition": "primary action is clear",
+    "action": "add subordinate gesture without stealing focus",
+    "positive_example": "walking with small arm swing",
+    "negative_example": "large unrelated dance during dialogue",
+    "acceptance": "primary action remains clear",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R009",
+    "category": "animation",
+    "name": "Timing",
+    "condition": "action conveys weight or mood",
+    "action": "select duration based on intent and mass; preview at playback speed",
+    "positive_example": "heavy box lifts slowly",
+    "negative_example": "heavy and light objects identical timing",
+    "acceptance": "timing supports intent",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R010",
+    "category": "animation",
+    "name": "Exaggeration",
+    "condition": "stylized emotional beat",
+    "action": "amplify readable pose while preserving identity",
+    "positive_example": "wide eyes at reveal",
+    "negative_example": "face becomes unrelated character",
+    "acceptance": "identity preserved",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R011",
+    "category": "animation",
+    "name": "Solid drawing",
+    "condition": "pose or rotation",
+    "action": "preserve proportions, volume and support",
+    "positive_example": "feet support leaning body",
+    "negative_example": "body changes size randomly",
+    "acceptance": "rig proportions consistent",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R012",
+    "category": "animation",
+    "name": "Appeal",
+    "condition": "character design or pose",
+    "action": "prefer readable intentional shapes and expressions",
+    "positive_example": "clear asymmetric silhouette",
+    "negative_example": "unreadable tangled silhouette",
+    "acceptance": "reviewer recognizes intent",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R013",
+    "category": "motion",
+    "name": "Walk cycle",
+    "condition": "character walks",
+    "action": "alternate planted feet and shift weight; match root speed to stride",
+    "positive_example": "foot stays fixed during stance",
+    "negative_example": "foot slides on floor",
+    "acceptance": "stance drift within configured tolerance",
+    "source_ids": [
+      "S06"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R014",
+    "category": "motion",
+    "name": "Jump",
+    "condition": "character jumps",
+    "action": "prepare, launch, airborne, land, recover; ground contact constraints",
+    "positive_example": "land on floor then settle",
+    "negative_example": "teleport to ground",
+    "acceptance": "ordered phases and no ground penetration",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R015",
+    "category": "motion",
+    "name": "Reach and grasp",
+    "condition": "object interaction",
+    "action": "align hand with target then attach at contact and release explicitly",
+    "positive_example": "cup follows hand after grasp",
+    "negative_example": "cup follows before touch",
+    "acceptance": "attachment begins at contact",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R016",
+    "category": "motion",
+    "name": "Idle and reaction",
+    "condition": "character is waiting",
+    "action": "small breathing and gaze shifts; react after stimulus",
+    "positive_example": "looks toward falling object",
+    "negative_example": "reacts before unseen event",
+    "acceptance": "reaction causally follows stimulus",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R017",
+    "category": "layout",
+    "name": "Spatial relations",
+    "condition": "objects have relative positions",
+    "action": "resolve on, inside, behind, near using bounds and depth",
+    "positive_example": "cup rests on table",
+    "negative_example": "cup floats above table",
+    "acceptance": "support and depth constraints pass",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R018",
+    "category": "layout",
+    "name": "Visual hierarchy",
+    "condition": "multiple objects compete",
+    "action": "prioritize story focus with scale, contrast and negative space",
+    "positive_example": "clue clear against plain wall",
+    "negative_example": "clue buried in clutter",
+    "acceptance": "focus legibility reviewed",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R019",
+    "category": "layout",
+    "name": "Vertical safe area",
+    "condition": "portrait video",
+    "action": "reserve configurable overlay margins and keep key action inside safe bounds",
+    "positive_example": "face and captions avoid UI",
+    "negative_example": "ending cropped by UI",
+    "acceptance": "safe bounds pass",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R020",
+    "category": "layout",
+    "name": "Blocking",
+    "condition": "two characters interact",
+    "action": "maintain readable silhouette and facing direction",
+    "positive_example": "speakers face each other",
+    "negative_example": "both face away without intent",
+    "acceptance": "gaze and occlusion reviewed",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R021",
+    "category": "camera",
+    "name": "Shot selection",
+    "condition": "new setting or detail",
+    "action": "use wide for orientation, closer framing for meaningful details",
+    "positive_example": "wide then insert of clue",
+    "negative_example": "random zoom hides action",
+    "acceptance": "shot has narrative purpose",
+    "source_ids": [
+      "S02"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R022",
+    "category": "camera",
+    "name": "Dialogue coverage",
+    "condition": "two speakers",
+    "action": "maintain screen direction and eyeline; motivate axis crossing",
+    "positive_example": "consistent shot reverse shot",
+    "negative_example": "unmotivated left-right flip",
+    "acceptance": "axis consistency checked",
+    "source_ids": [
+      "S02"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R023",
+    "category": "camera",
+    "name": "Camera movement",
+    "condition": "subject or emphasis changes",
+    "action": "move for story reason; avoid constant motion",
+    "positive_example": "push in on recognition",
+    "negative_example": "continuous zoom on idle scene",
+    "acceptance": "motion purpose declared",
+    "source_ids": [
+      "S02"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R024",
+    "category": "storyboard",
+    "name": "Context history",
+    "condition": "next shot planned",
+    "action": "carry prior world state and visual information into next shot",
+    "positive_example": "held cup remains held",
+    "negative_example": "cup vanishes between cuts",
+    "acceptance": "state continuity passes",
+    "source_ids": [
+      "S03"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R025",
+    "category": "storyboard",
+    "name": "Shot contract",
+    "condition": "scene decomposed",
+    "action": "assign purpose, duration, camera, visible actions, audio and end state",
+    "positive_example": "reaction shot has clear duration",
+    "negative_example": "shot has no action or purpose",
+    "acceptance": "all required fields present",
+    "source_ids": [
+      "S03"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R026",
+    "category": "story",
+    "name": "Goal and conflict",
+    "condition": "story begins",
+    "action": "give protagonist a concrete objective and obstacle",
+    "positive_example": "robot wants to return key but door locks",
+    "negative_example": "unrelated random events",
+    "acceptance": "goal and obstacle identifiable",
+    "source_ids": [
+      "S04"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R027",
+    "category": "story",
+    "name": "Turning points",
+    "condition": "plot progresses",
+    "action": "change character decisions through causal beats",
+    "positive_example": "failed attempt forces new approach",
+    "negative_example": "setback unrelated to objective",
+    "acceptance": "each beat has consequence",
+    "source_ids": [
+      "S04"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R028",
+    "category": "story",
+    "name": "Short hook",
+    "condition": "opening beat",
+    "action": "establish intriguing action or question quickly without misleading promise",
+    "positive_example": "mysterious moving box",
+    "negative_example": "long unrelated introduction",
+    "acceptance": "opening relates to payoff",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R029",
+    "category": "story",
+    "name": "Twist and clue",
+    "condition": "twist requested",
+    "action": "define audience belief, truth, fair clue and reveal before drafting",
+    "positive_example": "chasing robot returns lost lunch",
+    "negative_example": "unrelated alien appears at end",
+    "acceptance": "reveal reinterprets earlier evidence",
+    "source_ids": [
+      "S08"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R030",
+    "category": "story",
+    "name": "Comedy escalation",
+    "condition": "physical comedy",
+    "action": "repeat a recognizable pattern with increasing stakes then variation",
+    "positive_example": "three attempts with surprising third",
+    "negative_example": "identical gag repeated without change",
+    "acceptance": "variation and payoff identifiable",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R031",
+    "category": "story",
+    "name": "Emotional arc",
+    "condition": "story has emotional goal",
+    "action": "track emotion per beat and justify changes by events",
+    "positive_example": "fear becomes relief after discovery",
+    "negative_example": "joy appears without stimulus",
+    "acceptance": "emotion changes have causes",
+    "source_ids": [
+      "S05"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R032",
+    "category": "story",
+    "name": "Visual storytelling",
+    "condition": "silent cartoon",
+    "action": "communicate goal through visible actions and reactions",
+    "positive_example": "empty bowl then search for food",
+    "negative_example": "essential motive only in narration",
+    "acceptance": "mute-view comprehension review",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R033",
+    "category": "story",
+    "name": "Originality",
+    "condition": "film-inspired request",
+    "action": "extract general technique and create independent plot, characters and dialogue",
+    "positive_example": "original mistaken-identity gag",
+    "negative_example": "copy recognizable scene verbatim",
+    "acceptance": "no borrowed protected expression",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R034",
+    "category": "audio",
+    "name": "Dialogue timing",
+    "condition": "spoken line",
+    "action": "fit actual TTS duration within shot or extend/replan",
+    "positive_example": "speech ends before cut",
+    "negative_example": "speech clipped midword",
+    "acceptance": "audio interval inside timeline",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R035",
+    "category": "audio",
+    "name": "Sound cues",
+    "condition": "visible event",
+    "action": "synchronize cue with relevant contact or reveal; allow deliberate offset",
+    "positive_example": "impact cue at landing",
+    "negative_example": "impact sound before jump without intent",
+    "acceptance": "sync within configured tolerance",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R036",
+    "category": "audio",
+    "name": "Silence and music",
+    "condition": "emotional beat",
+    "action": "leave room for reaction; duck music under speech",
+    "positive_example": "brief silence before reveal",
+    "negative_example": "music masks dialogue",
+    "acceptance": "speech intelligible",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R037",
+    "category": "editing",
+    "name": "Pacing",
+    "condition": "sequence assembled",
+    "action": "allocate time for comprehension and reaction, cut on meaningful changes",
+    "positive_example": "hold reveal long enough to read",
+    "negative_example": "rapid cuts obscure clue",
+    "acceptance": "review at target speed",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R038",
+    "category": "editing",
+    "name": "Continuity",
+    "condition": "shot boundary",
+    "action": "preserve identity, props, position and state unless transition explains change",
+    "positive_example": "door remains open next shot",
+    "negative_example": "door resets without explanation",
+    "acceptance": "end/start state match",
+    "source_ids": [
+      "S03"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R039",
+    "category": "editing",
+    "name": "Loop ending",
+    "condition": "loop requested",
+    "action": "connect final frame or narrative beat to opening deliberately",
+    "positive_example": "last bell motivates opening",
+    "negative_example": "abrupt unrelated restart",
+    "acceptance": "loop connection visible",
+    "source_ids": [],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  }
+]

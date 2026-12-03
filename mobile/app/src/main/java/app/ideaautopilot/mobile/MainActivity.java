@@ -32,6 +32,31 @@ public class MainActivity extends Activity {
     private static final int PICK_FILES = 7;
     /** the page's <input type=file> waiting for the gallery / file picker */
     private ValueCallback<Uri[]> pending;
+    /** a pairing link (ideaautopilot://pair?c=…) waiting for the page to load */
+    private String pairLink;
+    private boolean pageReady;
+
+    /** hand a pairing link from the PC's QR to the page (window.onPair), now or once it has loaded */
+    private void takePairLink(Intent i) {
+        Uri u = i == null ? null : i.getData();
+        if (u == null || !"ideaautopilot".equals(u.getScheme())) return;
+        pairLink = u.toString();
+        if (pageReady) deliverPairLink();
+    }
+
+    private void deliverPairLink() {
+        if (pairLink == null) return;
+        // the code is base64url: keep only the characters it can have, so nothing else reaches the script
+        String safe = pairLink.replaceAll("[^A-Za-z0-9:/?=&._-]", "");
+        pairLink = null;
+        web.evaluateJavascript("window.onPair && window.onPair('" + safe + "')", null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        takePairLink(intent);
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -61,6 +86,12 @@ public class MainActivity extends Activity {
                 // links in reports open in the browser, not inside the app
                 startActivity(new Intent(Intent.ACTION_VIEW, u));
                 return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                deliverPairLink();
             }
         });
         // <input type=file accept="image/*"> → the system picker (gallery, photos, files); without this nothing opens
@@ -103,6 +134,7 @@ public class MainActivity extends Activity {
         setContentView(root);
         if (state != null) web.restoreState(state);
         else web.loadUrl("file:///android_asset/index.html");
+        takePairLink(getIntent());
     }
 
     @Override

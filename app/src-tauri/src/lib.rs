@@ -4,6 +4,17 @@ mod rounds;
 mod personas;
 mod content_translate;
 mod fallback;
+mod media;
+mod styles;
+mod filmcraft;
+mod storyflow;
+mod cdp;
+mod voice;
+mod photos;
+mod sfx;
+mod pic_cost;
+mod super_auto;
+mod quota_parts;
 mod acct_models;
 mod model_check;
 mod activity;
@@ -24,8 +35,10 @@ mod connect;
 mod db;
 mod governor;
 mod idea_ai;
+mod lan;
 mod lang;
 mod langs;
+mod local_ai;
 mod lifeline;
 mod webshot;
 mod modelname;
@@ -46,6 +59,8 @@ mod skill;
 mod skillspector;
 mod roles;
 mod teams;
+mod team_gen;
+mod steer;
 mod skills;
 mod state;
 mod sync;
@@ -254,8 +269,67 @@ pub fn show_capture(app: &AppHandle) {
     }
 }
 
-/// Start with Windows via HKCU\…\Run (hidden to tray with --minimized).
+/// Start with the computer, hidden to the tray (--minimized). Each system has its own way:
+/// Windows HKCU\…\Run · macOS a LaunchAgent · Linux an XDG autostart entry.
+/// Mac/Linux used to run Windows' `reg` too → "No such file or directory" on the setup screen (ISSUE-275).
 pub fn set_autostart(on: bool) -> Result<(), String> {
+    #[cfg(not(windows))]
+    {
+        autostart_file(on)
+    }
+    #[cfg(windows)]
+    {
+        autostart_windows(on)
+    }
+}
+
+/// The file that starts the app at login (macOS LaunchAgent / Linux XDG autostart) and its contents.
+#[cfg(not(windows))]
+fn autostart_entry() -> Result<(std::path::PathBuf, String), String> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).ok_or("ไม่พบโฟลเดอร์ HOME")?;
+    // an AppImage runs from a temporary mount: start the .AppImage file itself
+    let exe = std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .map(Ok)
+        .unwrap_or_else(|| std::env::current_exe().map_err(|e| e.to_string()))?;
+    let exe = exe.to_string_lossy().to_string();
+    #[cfg(target_os = "macos")]
+    {
+        let esc = exe.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>Label</key><string>app.ideaautopilot.desktop</string>\n  <key>ProgramArguments</key><array><string>{esc}</string><string>--minimized</string></array>\n  <key>RunAtLoad</key><true/>\n</dict>\n</plist>\n"
+        );
+        Ok((home.join("Library/LaunchAgents/app.ideaautopilot.desktop.plist"), plist))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let base = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".config"));
+        let q = exe.replace('\\', "\\\\").replace('"', "\\\"");
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=Idea Autopilot\nExec=\"{q}\" --minimized\nX-GNOME-Autostart-enabled=true\nTerminal=false\n"
+        );
+        Ok((base.join("autostart/idea-autopilot.desktop"), entry))
+    }
+}
+
+#[cfg(not(windows))]
+fn autostart_file(on: bool) -> Result<(), String> {
+    let (path, body) = autostart_entry()?;
+    if !on {
+        let _ = std::fs::remove_file(&path);
+        return Ok(());
+    }
+    if std::fs::read_to_string(&path).ok().as_deref() == Some(body.as_str()) {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("ตั้งให้เปิดพร้อมเครื่องไม่ได้ ({}): {e}", dir.display()))?;
+    }
+    std::fs::write(&path, body).map_err(|e| format!("ตั้งให้เปิดพร้อมเครื่องไม่ได้ ({}): {e}", path.display()))
+}
+
+#[cfg(windows)]
+fn autostart_windows(on: bool) -> Result<(), String> {
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut c = std::process::Command::new("reg");
@@ -348,13 +422,18 @@ pub fn run() {
             video::set_root(root.clone());
             let conn = db::open(&root.join("data").join("quota.db"))?;
             // how the last copy ended (killed or crashed shows in the history), then a watcher for this one (ISSUE-144)
-            if let Some(msg) = lifeline::started(&root) {
-                db::log_event(&conn, "error", None, &msg);
+            let ended = lifeline::started(&root);
+            if let Some(msg) = &ended {
+                db::log_event(&conn, "error", None, msg);
             }
             lifeline::spawn_watchdog(&root);
             db::recover_runs(&conn)?;
+            // chat rounds the closing cut off say so, on each idea (ISSUE-250)
+            for id in rounds::recover(&conn, ended.as_deref()) {
+                db::log_event(&conn, "error", Some(id), "แอปปิดไประหว่างที่ AI ในแชตกำลังทำงาน — งานรอบนั้นหยุดกลางทาง (กด “ทำต่อ” ที่แถบด้านบน หรือในแท็บรอบคุย)");
+            }
             // chats left open by a PC switched off while working: offer to carry on (ISSUE-067)
-            pausing::on_start(&conn);
+            pausing::on_start(&conn, ended.as_deref());
             // A brand-new install starts empty and shows the setup screen. An install that
             // already has ideas keeps the schedule and behaviour it had before those settings existed.
             if !db::is_fresh(&conn) {
@@ -386,6 +465,7 @@ pub fn run() {
             workspace::set_language(&db::get_setting(&conn, "language").unwrap_or_default());
             providers::set_codex_approval(&db::get_setting(&conn, "codex_approval").unwrap_or_default());
             webshot::set_mode(&db::get_setting(&conn, "web_check").unwrap_or_default());
+            media::set_rule_state(media::on(&conn), &root);
             lang::set_ui(&db::get_setting(&conn, "language").unwrap_or_default());
             let ws = workspace::ensure(&root)?;
             let paused = db::get_setting(&conn, "paused").as_deref() == Some("1");
@@ -446,6 +526,9 @@ pub fn run() {
             }
             keep_awake_thread(handle.clone());
             api::start(handle.clone());
+            lan::start(handle.clone());
+            // newer versions of the AIs' programs: check soon after opening, then twice a day (ISSUE-209)
+            cli_install::start_checks(handle.clone());
             skill::install(&handle.state::<AppState>());
             // roles' old free-text personas become characters of their own, once (ISSUE-172)
             personas::migrate_roles(&handle.state::<AppState>().root);
@@ -453,7 +536,18 @@ pub fn run() {
             let h = handle.clone();
             std::thread::spawn(move || {
                 let st = h.state::<state::AppState>();
+                // picture / video jobs into their own folders, then let the window stream their media (ISSUE-194)
+                for m in media::migrate_folders(&st) {
+                    st.push_log(format!("[media] ย้ายไป {m}"));
+                }
                 let ideas = db::list_ideas(&st.db.lock()).unwrap_or_default();
+                for area in ["images", "videos"] {
+                    for e in std::fs::read_dir(st.ws.join(area)).into_iter().flatten().flatten() {
+                        if e.path().is_dir() {
+                            media::allow_media(&h, &e.path());
+                        }
+                    }
+                }
                 for i in ideas.iter().filter(|i| i.status != "deleted") {
                     let dir = workspace::idea_dir(&st.ws, &i.slug);
                     if let Err(e) = workspace::ensure_repo(&dir, i, &remote::ia_path()) {
@@ -508,6 +602,26 @@ pub fn run() {
             commands::idea_rounds,
             personas::personas_list,
             content_translate::ct_status,
+            media::media_status,
+            media::media_key,
+            media::media_test,
+            media::media_list,
+            media::media_gallery,
+            storyflow::film_flow,
+            storyflow::film_flow_approve,
+            storyflow::film_flow_change,
+            storyflow::film_flow_auto,
+            media::media_delete,
+            media::media_adopt,
+            lan::phone_link,
+            lan::phone_link_reset,
+            media::media_choices,
+            media::media_history,
+            super_auto::super_status,
+            super_auto::super_act,
+            quota_parts::account_reserve_set,
+            quota_parts::account_owner_use_set,
+            media::idea_image,
             content_translate::ct_cached,
             content_translate::ct_translate,
             personas::persona_save,
@@ -550,6 +664,10 @@ pub fn run() {
             teams::team_save,
             teams::team_delete,
             teams::team_preset,
+            team_gen::team_generate,
+            team_gen::team_generate_save,
+            team_gen::team_builder_get,
+            team_gen::team_builder_set,
             teams::team_suggest,
             teams::team_export,
             teams::team_check_text,
@@ -593,6 +711,9 @@ pub fn run() {
             cli_install::cli_install_start,
             cli_install::cli_install_status,
             cli_install::cli_install_command,
+            cli_install::cli_updates,
+            cli_install::cli_updates_check,
+            cli_install::cli_update_start,
             commands::account_set_key,
             commands::account_clear_key,
             commands::account_models,

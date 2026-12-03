@@ -1,4 +1,5 @@
 <script>
+  import { hasWeek, overall } from "../lib/quota.js";
   // Dashboard (ISSUE-173): the whole program at a glance — which ideas are being worked on, by which AI and model,
   // how far along, and what needs the owner. Three views, the last one picked is remembered:
   //   overview — numbers on top, a card per idea in work (ring %, model, step, time), recent ideas below
@@ -64,15 +65,19 @@
     return out;
   });
   // ideas that wait for the owner (a question), not in work
-  const waiting = $derived(store.ideas.filter((i) => openQ(i.id) && !work.some((w) => w.id === i.id)).slice(0, 4)
+  const waiting = $derived(store.ideas.filter((i) => !i.media_kind && openQ(i.id) && !work.some((w) => w.id === i.id)).slice(0, 4)
     .map((i) => ({ key: "q" + i.id, id: i.id, title: i.title, kind: "idle", vendor: s?.idea_ai?.[i.id]?.account ? "" : "", model: "", step: "รอคุณตอบคำถาม", pct: progress(i), since: i.updated, last: "", status: "waiting", team: teamOf(i.id) })));
-  const recent = $derived(store.ideas.filter((i) => !["archived", "deleted"].includes(i.status) && !work.some((w) => w.id === i.id))
+  const recent = $derived(store.ideas.filter((i) => !i.media_kind && !["archived", "deleted"].includes(i.status) && !work.some((w) => w.id === i.id))
     .sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0)).slice(0, 8));
 
   const dayStart = $derived(new Date(new Date(store.now * 1000).setHours(0, 0, 0, 0)).getTime() / 1000);
   const doneToday = $derived(store.ideas.filter((i) => ["ready", "done"].includes(i.status) && (i.updated ?? 0) >= dayStart).length);
   const openQuestions = $derived(store.questions.filter((q) => !q.answer).length);
-  const weekPct = $derived(s?.snap?.week_pct ?? s?.decision?.week_pct ?? null);
+  // what the bot may still use this week: the overall of window accounts, else the one account (ISSUE-193)
+  const quotaLead = $derived.by(() => {
+    const q = (s?.quota ?? []).filter(hasWeek);
+    return overall(q)?.parts ?? q[0]?.parts ?? null;
+  });
 
   const hm = (h, m) => h + " ชม. " + m + " นาที";
   const stepOf = (n, total) => " · ขั้น " + n + "/" + total;
@@ -99,8 +104,9 @@
     <div class="kpi"><span class="n teal">{work.filter((w) => w.status !== "idle").length}</span><span class="l">กำลังทำ</span></div>
     <div class="kpi" class:hot={openQuestions > 0}><span class="n amber">{openQuestions}</span><span class="l">รอคุณตอบ</span></div>
     <div class="kpi"><span class="n">{doneToday}</span><span class="l">เสร็จวันนี้</span></div>
-    <div class="kpi"><span class="n">{weekPct == null ? "—" : pct(weekPct)}</span><span class="l">โควต้าสัปดาห์</span>
-      {#if weekPct != null}<span class="kbar"><i style="width:{Math.min(100, weekPct)}%"></i></span>{/if}</div>
+    <div class="kpi" title={quotaLead ? `คุณใช้ ${quotaLead.you}% · บอทใช้ ${quotaLead.bot}% · กันไว้ให้คุณ ${quotaLead.keep}% · บอทใช้ได้อีก ${quotaLead.left}%` : "ไม่มีบัญชีที่มีโควต้ารายสัปดาห์"}>
+      <span class="n">{quotaLead ? quotaLead.left + "%" : "—"}</span><span class="l">บอทใช้ได้อีก (สัปดาห์)</span>
+      {#if quotaLead}<span class="kbar"><i style="width:{Math.min(100, 100 - quotaLead.left)}%"></i></span>{/if}</div>
   </div>
 
   {#if view === "overview"}

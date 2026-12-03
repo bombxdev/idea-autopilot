@@ -1,0 +1,194 @@
+[
+  {
+    "id": "R001",
+    "category": "animation",
+    "name": "Squash and stretch",
+    "condition": "deformable impact",
+    "action": "compress along impact axis and compensate perpendicular scale; restore shape",
+    "positive_example": "ball flattens then rebounds",
+    "negative_example": "ball remains flattened",
+    "acceptance": "shape recovers and volume proxy stays bounded",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R002",
+    "category": "animation",
+    "name": "Anticipation",
+    "condition": "readable deliberate action",
+    "action": "show preparation pose before main action unless surprise requires concealment",
+    "positive_example": "bend before jump",
+    "negative_example": "idle instantly becomes airborne",
+    "acceptance": "preparation precedes action",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R003",
+    "category": "animation",
+    "name": "Staging",
+    "condition": "important action",
+    "action": "make silhouette and focal action legible",
+    "positive_example": "hand holding key separated from body",
+    "negative_example": "key hidden behind torso",
+    "acceptance": "focal action visible",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R004",
+    "category": "animation",
+    "name": "Pose to pose",
+    "condition": "planned action",
+    "action": "define start, extreme, contact and recovery poses then interpolate",
+    "positive_example": "jump has takeoff and landing",
+    "negative_example": "random intermediate poses",
+    "acceptance": "key poses ordered",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R005",
+    "category": "animation",
+    "name": "Follow through",
+    "condition": "body stops with flexible appendages",
+    "action": "allow dependent parts to settle after core stops",
+    "positive_example": "scarf settles after halt",
+    "negative_example": "scarf freezes instantly",
+    "acceptance": "dependent motion decays",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R006",
+    "category": "animation",
+    "name": "Slow in and out",
+    "condition": "controlled movement",
+    "action": "choose easing suited to force and intent",
+    "positive_example": "gentle reach accelerates then slows",
+    "negative_example": "robotic constant speed for gentle reach",
+    "acceptance": "velocity transition appropriate",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R007",
+    "category": "animation",
+    "name": "Arcs",
+    "condition": "joint or thrown object moves",
+    "action": "use curved path consistent with pivot or gravity",
+    "positive_example": "hand swings on shoulder arc",
+    "negative_example": "hand moves through torso",
+    "acceptance": "path respects reach",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R008",
+    "category": "animation",
+    "name": "Secondary action",
+    "condition": "primary action is clear",
+    "action": "add subordinate gesture without stealing focus",
+    "positive_example": "walking with small arm swing",
+    "negative_example": "large unrelated dance during dialogue",
+    "acceptance": "primary action remains clear",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R009",
+    "category": "animation",
+    "name": "Timing",
+    "condition": "action conveys weight or mood",
+    "action": "select duration based on intent and mass; preview at playback speed",
+    "positive_example": "heavy box lifts slowly",
+    "negative_example": "heavy and light objects identical timing",
+    "acceptance": "timing supports intent",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R010",
+    "category": "animation",
+    "name": "Exaggeration",
+    "condition": "stylized emotional beat",
+    "action": "amplify readable pose while preserving identity",
+    "positive_example": "wide eyes at reveal",
+    "negative_example": "face becomes unrelated character",
+    "acceptance": "identity preserved",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R011",
+    "category": "animation",
+    "name": "Solid drawing",
+    "condition": "pose or rotation",
+    "action": "preserve proportions, volume and support",
+    "positive_example": "feet support leaning body",
+    "negative_example": "body changes size randomly",
+    "acceptance": "rig proportions consistent",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R012",
+    "category": "animation",
+    "name": "Appeal",
+    "condition": "character design or pose",
+    "action": "prefer readable intentional shapes and expressions",
+    "positive_example": "clear asymmetric silhouette",
+    "negative_example": "unreadable tangled silhouette",
+    "acceptance": "reviewer recognizes intent",
+    "source_ids": [
+      "S01"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  }
+]

@@ -70,11 +70,18 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
 pub fn refresh(app: &AppHandle) {
     let st = app.state::<AppState>();
     let open_q = db::questions(&st.db.lock(), None, true).map(|q| q.len()).unwrap_or(0);
+    // the account the bot uses now, in the same words as the screens (ISSUE-193)
+    let quota = crate::quota_parts::all(&st);
+    let active = quota.iter().find(|a| a["active"].as_bool() == Some(true));
+    let week = match active {
+        Some(a) if a.get("parts").is_some_and(|p| p.is_object()) => format!("{}: บอทใช้ได้อีก {:.0}%", a["label"].as_str().unwrap_or(""), a["parts"]["left"].as_f64().unwrap_or(0.0)),
+        Some(a) => format!("{}: {}", a["label"].as_str().unwrap_or(""), crate::quota_parts::words(a)),
+        None => "?".into(),
+    };
     let (icon, text) = {
         let rt = st.rt.lock();
-        let week = rt.snap.as_ref().map(|s| format!("{:.0}%", s.week_pct)).unwrap_or("?".into());
         if rt.paused {
-            (ICON_PAUSE, format!("พักบอทอยู่ · สัปดาห์นี้ใช้ {week}"))
+            (ICON_PAUSE, format!("พักบอทอยู่ · {week}"))
         } else if let Some(c) = &rt.current {
             (ICON_RUN, format!("กำลังทำ: {} ({}) · {week}", c.title, c.stage))
         } else if open_q > 0 {

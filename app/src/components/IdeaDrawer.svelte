@@ -3,7 +3,7 @@
   import TeamCard from "./TeamCard.svelte";
   import Icon from "./Icon.svelte";
   import { store, stageLabel, refresh, toast, progress, stepGroups, fixing } from "../lib/store.svelte.js";
-  import { api, ago, clock, hm, dayBreak, STATUS } from "../lib/api.js";
+  import { api, ago, clock, hm, picTokens, dayBreak, STATUS } from "../lib/api.js";
   import Markdown from "./Markdown.svelte";
   import Intents from "./Intents.svelte";
   import Question from "./Question.svelte";
@@ -14,6 +14,9 @@
   import Scope from "./Scope.svelte";
   import LiveLog from "./LiveLog.svelte";
   import Languages from "./Languages.svelte";
+  import MediaViewer from "./MediaViewer.svelte";
+  import StoryFlow from "./StoryFlow.svelte";
+  import StepBar from "./StepBar.svelte";
   import { lift } from "../lib/lift.js";
   import { wsOpen } from "../lib/workspace.svelte.js";
   import { ask } from "../lib/dialog.svelte.js";
@@ -30,7 +33,11 @@
   }
   let data = $state(null);
   let rounds = $state([]); // chat rounds: prompt + whole answer (ISSUE-159)
+  let media = $state([]); // pictures and videos in the idea's media/ folder (ISSUE-183)
+  let made = $state([]); // what was made for it, by which tool (ISSUE-190)
+  const imgsrc = (p) => api.ideaImage(id, p);
   let tab = $state("report");
+  let mediaView = $state(-1); // the picture / video open in the popup (ISSUE-194)
   // the documents panel (report, how to use, plan…) folds down so the overview and chat get the height; remembered
   // on this machine, and a click on a tab opens it again (ISSUE-089)
   let docsOpen = $state((() => { try { return localStorage.getItem("ideaDocsOpen") !== "0"; } catch { return true; } })());
@@ -95,6 +102,8 @@
     try {
       data = await api.idea(id);
       rounds = await api.ideaRounds(id).catch(() => []);
+      media = await api.mediaList(id).catch(() => []);
+      made = await api.mediaHistory(id).catch(() => []);
     } catch (e) {
       toast(String(e), "err");
     }
@@ -116,6 +125,7 @@
     [
       { key: "report", label: "รายงาน", text: f.report },
       { key: "rounds", icon: "chat", label: `รอบคุย (${rounds.length})`, text: rounds.length ? " " : "" },
+      { key: "media", icon: "image", label: `สื่อ (${media.length})`, text: media.length ? " " : "" },
       { key: "knowledge", label: "ความรู้", text: f.knowledge },
       { key: "run", label: "วิธีใช้", text: f.how_to_run },
       { key: "plan", label: "แผน", text: f.plan },
@@ -206,6 +216,22 @@
     delOpen = false;
     await act("delete");
   }
+  // a job jotted without the picture button: its pictures are here but not in the gallery (#39, ISSUE-216)
+  const mediaKind = $derived(store.ideas.find((x) => x.id === id)?.media_kind ?? null);
+  // a story video (ISSUE-262): its steps and the storyboard view
+  const isFilm = $derived(!!store.ideas.find((x) => x.id === id)?.film);
+  let flow = $state(null);
+  let boardOpen = $state(false);
+  $effect(() => {
+    store.ideas;
+    if (isFilm) api.filmFlow(id).then((r) => (flow = r.stage)).catch(() => (flow = null));
+    else flow = null;
+  });
+  const madeKind = $derived(media.some((m) => m.kind !== "video") ? "image" : "video");
+  async function adopt(kind) {
+    try { toast(await api.mediaAdopt(id, kind), "ok", 4500); refresh(); load(); } catch (e) { toast(String(e), "err", 6000); }
+  }
+
   async function act(a) {
     await api.action(id, a);
     toast({ archive: "เก็บแล้ว", restore: "กู้คืนแล้ว", delete: "ลบแล้ว", urgent: "เปลี่ยนความด่วนแล้ว", pin: "ปักหมุดไว้บนสุดของคอลัมน์แล้ว", unpin: "เลิกปักหมุดแล้ว",
@@ -214,6 +240,10 @@
     refresh();
   }
   const tokens = (r) => r.input_tokens + r.output_tokens + r.cache_write;
+  // Codex counts cached reads inside input_tokens, Claude apart: what was really new is the input beyond the cache
+  // (#39 showed 1060k though 97% was cache, ISSUE-191)
+  const fresh = (r) => (r.input_tokens > r.cache_read ? r.input_tokens - r.cache_read : r.input_tokens) + r.output_tokens + r.cache_write;
+  const kTok = (n) => `${(n / 1000).toFixed(0)}k`;
 </script>
 
 {#if !embedded}<div class="scrim" onclick={() => (store.openIdea = null)} role="presentation"></div>{/if}
@@ -271,6 +301,17 @@
         {#if idea.verdict}<span class="chip v">{idea.verdict}</span>{/if}
       </div>
       {#if idea.summary}<p class="summary">{idea.summary}</p>{/if}
+      {#if isFilm}
+        <div class="film row wrap">
+          <StepBar {flow} />
+          <button class={flow?.waiting ? "small primary" : "small"} onclick={() => (boardOpen = true)}><Icon name="film" /> {flow?.waiting ? "ดูและอนุมัติ" : "ดูสตอรี่บอร์ด"}</button>
+        </div>
+        {#if boardOpen}<StoryFlow {id} onclose={() => (boardOpen = false)} />{/if}
+      {/if}
+      {#if !mediaKind && media.length}
+        <div class="adopt small"><Icon name="image" /> {madeKind === "video" ? `ไอเดียนี้มีวิดีโอ ${media.length} ไฟล์ แต่ยังไม่อยู่ในแกลเลอรี` : `ไอเดียนี้มีภาพ ${media.length} ไฟล์ แต่ยังไม่อยู่ในแกลเลอรี`}
+          <button class="small primary" onclick={() => adopt(madeKind)} title="ย้ายโฟลเดอร์ไปไว้กับงานภาพ/วิดีโอ และให้ขึ้นในแกลเลอรี — ไม่ได้สร้างใหม่ ไม่ใช้ token">ย้ายไปแกลเลอรี</button></div>
+      {/if}
       <div class="row small"><div class="pb grow"><i style="width:{progress(idea)}%"></i></div><b>{progress(idea)}%</b></div>
       <Languages {id} stamp={idea.updated} />
       {#if fixing(idea)}<div class="small faint">🔧 กำลังแก้ตามที่สั่ง — % นี้นับเฉพาะขั้นที่บอทเดินมาแล้ว งานที่สั่งในแชตดูความคืบหน้าในกล่องแชตด้านล่าง</div>{/if}
@@ -327,24 +368,75 @@
     <div class="body">
       {#if tab === "rounds"}
         <Rounds {id} {rounds} />
+      {:else if tab === "media"}
+        <p class="small row">
+          {#if mediaKind}
+            <button class="ghost small" onclick={() => { store.galleryIdea = id; store.page = "gallery"; store.openIdea = null; }}><Icon name="image" /> ดูในแกลเลอรี</button>
+            <button class="ghost small" onclick={() => adopt("none")} title="เอาออกจากแกลเลอรี กลับไปอยู่บนบอร์ดเป็นไอเดียปกติ (ไฟล์อยู่ครบ)">ย้ายกลับเป็นไอเดียปกติ</button>
+          {:else}
+            <button class="small primary" onclick={() => adopt(madeKind)}><Icon name="image" /> ย้ายไปแกลเลอรี</button>
+          {/if}
+        </p>
+        <div class="media">
+          {#each media as m, mi (m.name)}
+            <button class="mitem" onclick={() => (mediaView = mi)} title={m.prompt ?? m.name}>
+              {#if m.preview}<span class="mpic"><img src={m.preview} alt={m.name} />{#if m.kind === "video"}<span class="mplay"><Icon name="play" /></span>{/if}</span>{:else}<span class="mvid"><Icon name={m.kind === "video" ? "film" : "image"} size="2.4em" /></span>{/if}
+              <span class="small mname">{m.name}</span>
+              <span class="faint small">{ago(m.made)}{m.provider_label || m.provider ? ` · ${m.provider_label || m.provider}` : ""}</span>
+            </button>
+          {/each}
+        </div>
+        {#if mediaView >= 0 && media[mediaView]}
+          <MediaViewer items={media.map((m) => ({ ...m, job: { id, title: idea?.title } }))} bind:index={mediaView} onclose={() => (mediaView = -1)}
+            ondeleted={() => { mediaView = -1; api.mediaList(id).then((r) => (media = r)).catch(() => {}); }} />
+        {/if}
       {:else if tab === "history"}
-        <h3>รอบการทำงาน</h3>
+        <h3>รอบการทำงานของบอท</h3>
+        <p class="faint small hnote">งานที่บอททำเองตามคิว (ไม่รวมที่สั่งในแชต — ดู “รอบคุยในแชต” ด้านล่าง)</p>
         <table class="runs">
-          <thead><tr><th>เวลา</th><th>ขั้น</th><th>โมเดล</th><th>ผล</th><th>tokens</th><th>%สัปดาห์</th></tr></thead>
+          <thead><tr><th>เวลา</th><th>ขั้น</th><th>บัญชี · โมเดล</th><th>ผล</th><th title="token ที่ใช้จริง · ส่วนที่อ่านซ้ำจากแคชแสดงแยก">tokens</th><th>%สัปดาห์</th></tr></thead>
           <tbody>
             {#each data.runs as r, i}
               {@const day = dayBreak(data.runs, i, (x) => x.started)}
               {#if day}<tr class="dayrow"><td colspan="6"><span>{day}</span></td></tr>{/if}
               <tr title={r.error ?? ""}>
                 <td>{hm(r.started)}</td><td>{stageLabel(r.stage)}</td>
-                <td title={r.reason ?? ""}>{#if r.power}<Icon name="rocket" /> {/if}{r.model_label || r.model}{r.effort ? ` · ${r.effort}` : ""}</td>
+                <td title={r.reason ?? ""}>{#if r.power}<Icon name="rocket" /> {/if}{#if r.account_label}<span class="acct">{r.account_label} ·</span> {/if}{r.model_label || r.model}{r.effort ? ` · ${r.effort}` : ""}</td>
                 <td class="st-{r.status}">{r.status}</td>
-                <td>{(tokens(r) / 1000).toFixed(0)}k</td>
+                <td title={`รวม ${kTok(tokens(r))} · อ่านจากแคช ${kTok(r.cache_read ?? 0)} (ถูกกว่ามาก)`}>{kTok(fresh(r))}{#if (r.cache_read ?? 0) > 0}<span class="faint small"> · แคช {kTok(r.cache_read)}</span>{/if}</td>
                 <td>{r.week_after != null && r.week_before != null ? `+${(r.week_after - r.week_before).toFixed(1)}` : "—"}</td>
               </tr>
             {:else}<tr><td colspan="6" class="faint">ยังไม่เคยรัน</td></tr>{/each}
           </tbody>
         </table>
+        {#if rounds.length}
+          <!-- chat rounds go to whichever AI the chat box uses — not the bot's runs above (ISSUE-247) -->
+          <h3>รอบคุยในแชต</h3>
+          <table class="runs">
+            <thead><tr><th>เวลา</th><th>คำสั่ง</th><th title="AI ที่ตอบรอบนั้น — บัญชี · โมเดลที่ใช้จริง (อ่านจาก log ของ AI เมื่อรอบจบ)">บัญชี · โมเดล</th><th title="token ทั้งรอบ รวมที่อ่านจากแคช">tokens</th></tr></thead>
+            <tbody>
+              {#each rounds.slice(0, 40) as c (c.id)}
+                <tr title={c.prompt}>
+                  <td>{hm(c.started)}</td>
+                  <td class="cp">{(c.prompt || "AI ทำต่อ").replace(/\s+/g, " ").slice(0, 60)}</td>
+                  <td>{#if c.ai}{@const [who, ...rest] = c.ai.split(" · ")}{#if rest.length}<span class="acct">{who} ·</span> {rest.join(" · ")}{:else}{who}{/if}{:else}<span class="faint">—</span>{/if}</td>
+                  <td class:faint={!(c.tokens > 0)}>{c.tokens > 0 ? kTok(c.tokens) : c.tokens === -3 ? "AI ไม่รายงาน" : "—"}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+        {#if made.length}
+          <h3>งานสร้างภาพ</h3>
+          <table class="runs">
+            <thead><tr><th>เวลา</th><th>ทำด้วย</th><th>ไฟล์</th><th>โมเดล</th><th title="token ที่ใช้ — ภาพที่ AI วาดด้วยโค้ดนับทั้งรอบที่ทำภาพนั้น (ใส่ไว้ที่ภาพสุดท้ายของรอบ)">token</th><th>ผล</th></tr></thead>
+            <tbody>
+              {#each made as m}
+                <tr title={m.error || m.prompt}><td>{hm(m.ts)}</td><td>{m.provider_label || "—"}</td><td>{m.file || "—"}</td><td>{m.model || "—"}</td><td class:faint={!(Number(m.tokens) > 0)}>{picTokens(m) || "—"}{#if Number(m.tokens) > 0 && m.tokens_note} <span class="faint small">{m.tokens_note}</span>{/if}</td><td class="st-{m.status}">{m.status}</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
         {#if data.directives.length}
           <h3>ประวัติคำสั่ง</h3>
           <ul>{#each data.directives as [ts, t]}<li><span class="faint small">{ago(ts)}</span> {t}</li>{/each}</ul>
@@ -355,7 +447,7 @@
         {/if}
       {:else}
         {@const t = tabs.find((x) => x.key === tab)}
-        {#if t}<Markdown text={t.text} onlink={(h) => api.openReportLink(id, h).catch((e) => toast(String(e), "err"))} />{:else}
+        {#if t}<Markdown text={t.text} {imgsrc} onlink={(h) => api.openReportLink(id, h).catch((e) => toast(String(e), "err"))} />{:else}
           <div class="faint pad">ยังไม่มีเอกสาร — AI จะเขียนรายงานลงที่นี่เมื่อเริ่มทำงาน</div>
         {/if}
       {/if}
@@ -381,6 +473,15 @@
 {/if}
 
 <style>
+  .adopt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; margin: 6px 0; border: 1px solid var(--teal); border-radius: 8px; }
+  .film { gap: 8px; align-items: center; margin: 4px 0; }
+  .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; padding: 4px 0; }
+  .mitem { display: flex; flex-direction: column; gap: 4px; align-items: stretch; text-align: left; padding: 6px; border-radius: 10px; background: none; border: 1px solid var(--line, rgba(127,127,127,.2)); cursor: pointer; }
+  .mitem img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; }
+  .mpic { position: relative; display: block; }
+  .mplay { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 1.6em; filter: drop-shadow(0 1px 4px rgba(0,0,0,.6)); pointer-events: none; }
+  .mvid { display: grid; place-items: center; aspect-ratio: 1; opacity: .6; }
+  .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .on-power { border-color: var(--amber); color: var(--amber); }
   /* the top part is a height-limited column: its children must not shrink, or the edit box was squeezed to a sliver
      with its text cut in half (ISSUE-166) */
@@ -455,4 +556,7 @@
     .drawer:not(.embedded) { width: 100vw; border-left: none; }
   }
   .teamrow { gap: 8px; align-items: center; }
+  .runs .acct { color: var(--text-3); }
+  .runs .cp { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hnote { margin: -4px 0 6px; }
 </style>

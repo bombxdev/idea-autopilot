@@ -351,6 +351,51 @@ pub fn qwen_models(settings: &str) -> Vec<String> {
     out
 }
 
+/// The Gemini models an API key may chat with (ISSUE-203).
+fn gemini_models(key: &str) -> Result<Vec<String>, String> {
+    let url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200";
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let (code, v) = rt.block_on(async {
+        let c = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+        let r = c.get(url).header("x-goog-api-key", key).send().await.map_err(|e| format!("ติดต่อ Google ไม่ได้: {e}"))?;
+        let code = r.status().as_u16();
+        Ok::<_, String>((code, r.json::<serde_json::Value>().await.unwrap_or_default()))
+    })?;
+    if code != 200 {
+        let why = v.pointer("/error/message").and_then(|x| x.as_str()).unwrap_or("");
+        return Err(format!("Google ตอบ HTTP {code} — key ถูกไหม? {why}"));
+    }
+    Ok(parse_gemini_models(&v))
+}
+
+/// Chat models from Google's model list: `generateContent`, not pictures, speech, live audio or embeddings.
+pub fn parse_gemini_models(v: &serde_json::Value) -> Vec<String> {
+    let skip = ["image", "tts", "live", "transcribe", "embed", "aqa", "lyria", "genie", "veo", "imagen", "robotics", "computer-use", "deep-research"];
+    let mut l: Vec<String> = v["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["supportedGenerationMethods"].as_array().is_some_and(|a| a.iter().any(|x| x == "generateContent")))
+        .filter_map(|m| m["name"].as_str())
+        .map(|n| n.trim_start_matches("models/").to_string())
+        .filter(|n| n.starts_with("gemini-") && !skip.iter().any(|s| n.contains(s)))
+        .collect();
+    l.dedup();
+    l
+}
+
+#[test]
+fn gemini_key_models_keep_only_chat_models() {
+    let v = serde_json::json!({"models": [
+        {"name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.8-flash-tts", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.8-live", "supportedGenerationMethods": ["bidiGenerateContent"]},
+        {"name": "models/gemma-4-31b-it", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]}
+    ]});
+    assert_eq!(parse_gemini_models(&v), ["gemini-4-hydrogen", "gemini-3.8-flash"]);
+}
+
 /// `agy models` lines ("gemini-3.8-flash-low<TAB>Gemini 3.8 Flash (Low)") → the slugs.
 pub fn parse_agy_models(out: &str) -> Vec<String> {
     out.lines().filter(|l| l.contains('\t')).filter_map(|l| l.split('\t').next()).map(str::trim).filter(|m| !m.is_empty() && !m.contains(' ')).map(String::from).collect()
@@ -400,6 +445,10 @@ pub fn fetch(a: &Account, root: &Path) -> Result<Vec<String>, String> {
             l
         }
         // Qwen Code: the models named in the account's settings.json (modelProviders), else the vendor's own list
+        "qwen" if crate::local_ai::is(a) => {
+            let key = crate::accounts::secret(root, &a.id).unwrap_or_else(|| crate::local_ai::NO_KEY.to_string());
+            crate::local_ai::models(&crate::local_ai::base(a), &key)?
+        }
         "qwen" => {
             let home = if a.home.is_empty() { dirs::home_dir().unwrap_or_default().join(".qwen") } else { std::path::PathBuf::from(&a.home) };
             let l = qwen_models(&std::fs::read_to_string(home.join("settings.json")).unwrap_or_default());
@@ -419,6 +468,12 @@ pub fn fetch(a: &Account, root: &Path) -> Result<Vec<String>, String> {
                 return Err("บัญชีนี้ยังไม่ได้ล็อกอิน Antigravity".into());
             }
             parse_agy_models(&out)
+        }
+        // Gemini with an API key: the models this key may use, from Google itself — the built-in list went stale
+        // (gemini-2.5-pro answers 404 "no longer available to new users", ISSUE-203)
+        "gemini" if a.auth == "key" => {
+            let key = crate::accounts::secret(root, &a.id).ok_or("ยังไม่ได้ใส่ key ของบัญชีนี้")?;
+            gemini_models(&key)?
         }
         _ => return Err("AI ตัวนี้ไม่มีรายชื่อโมเดลให้อ่านจากโปรแกรม".into()),
     };

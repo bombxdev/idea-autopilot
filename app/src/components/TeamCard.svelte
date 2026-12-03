@@ -1,6 +1,7 @@
 <script>
   // The idea's team at work: who got which part, on which AI/model, and how it went (team_parts in db.rs).
   import { onMount } from "svelte";
+  import { fmtDate, fmtTime, fmtDateTime } from "../lib/datefmt.svelte.js";
   import Icon from "./Icon.svelte";
   import RoleIcon from "./RoleIcon.svelte";
   import { api } from "../lib/api.js";
@@ -26,7 +27,7 @@
   const BUILTIN = { helper: "ผู้ช่วยทั่วไป", "helper-fast": "ผู้ช่วยงานเร็ว", reviewer: "ผู้ตรวจงาน" };
   const who = (p) => { const m = member(p.role); return m ? m.name : BUILTIN[p.role] ?? (p.role || "ผู้ช่วย"); };
   const STATUS = { running: ["กำลังทำ", "teal"], ok: ["เสร็จ", "teal"], error: ["ไม่สำเร็จ", "red"], timeout: ["หมดเวลา", "amber"], killed: ["ถูกหยุด", "amber"] };
-  const clock = (s) => new Date(s * 1000).toLocaleString(store.lang === "th" ? "th-TH" : undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const clock = (s) => fmtDateTime(s, { short: true });
 </script>
 
 {#if t}

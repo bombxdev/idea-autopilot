@@ -109,7 +109,7 @@
     {#if s?.full_mode}{:else if s?.turbo_until}<button onclick={() => turbo(0)}>ปิด Turbo</button>{:else}
       <button onclick={() => turbo(2)}><Icon name="bolt" /> Turbo 2 ชม.</button>
       <button onclick={() => turbo(8)}><Icon name="bolt" /> Turbo ทั้งคืน</button>{/if}
-    <span class="faint">กันให้งาน/ชม. {(s?.reserve_per_hour ?? 0).toFixed(2)}% {s?.reserve_learned ? "(เรียนรู้จากสถิติ)" : "(ค่าเริ่มต้น)"} · คุณกำลังใช้ Claude: {s?.user_active ? "ใช่" : "ไม่"}</span>
+    <span class="faint">กันให้งาน/ชม. {(s?.reserve_per_hour ?? 0).toFixed(2)}% {s?.reserve_learned ? "(เรียนรู้จากสถิติ)" : "(ค่าเริ่มต้น)"} · คุณกำลังใช้ AI อยู่: {s?.user_active ? "ใช่" : "ไม่"}</span>
   </div>
   <div class="plans" class:single={cards.length === 1}>
     {#each cards as c (c.key)}<PlanCard title={c.title} d={c.d} snap={c.snap} shared={c.shared} userShare={c.userShare} lines={c.lines} limit={c.limit ?? "window"} />{/each}

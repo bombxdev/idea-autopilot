@@ -1,0 +1,101 @@
+{
+  "title": "The noisy delivery",
+  "duration": 15,
+  "shots": [
+    {
+      "id": "SH1",
+      "start": 0,
+      "duration": 3,
+      "purpose": "A moving box",
+      "camera": "wide",
+      "actions": [
+        "box rattles; courier notices"
+      ],
+      "state_in": {
+        "box": "closed"
+      },
+      "state_out": {
+        "box": "closed"
+      },
+      "audio": [
+        "rattle"
+      ]
+    },
+    {
+      "id": "SH2",
+      "start": 3,
+      "duration": 3,
+      "purpose": "Investigation",
+      "camera": "medium",
+      "actions": [
+        "courier sees a tiny air hole"
+      ],
+      "state_in": {
+        "box": "closed"
+      },
+      "state_out": {
+        "box": "closed"
+      },
+      "audio": [
+        "footsteps"
+      ]
+    },
+    {
+      "id": "SH3",
+      "start": 6,
+      "duration": 3,
+      "purpose": "False assumption",
+      "camera": "close_up",
+      "actions": [
+        "courier braces for a monster"
+      ],
+      "state_in": {
+        "box": "closed"
+      },
+      "state_out": {
+        "box": "closed"
+      },
+      "audio": [
+        "quiet"
+      ]
+    },
+    {
+      "id": "SH4",
+      "start": 9,
+      "duration": 3,
+      "purpose": "Reveal",
+      "camera": "insert",
+      "actions": [
+        "courier opens box; small fan spins inside"
+      ],
+      "state_in": {
+        "box": "closed"
+      },
+      "state_out": {
+        "box": "open"
+      },
+      "audio": [
+        "fan hum"
+      ]
+    },
+    {
+      "id": "SH5",
+      "start": 12,
+      "duration": 3,
+      "purpose": "Payoff",
+      "camera": "medium",
+      "actions": [
+        "courier uses fan to cool down"
+      ],
+      "state_in": {
+        "box": "open"
+      },
+      "state_out": {
+        "box": "open"
+      },
+      "audio": [
+        "sigh"
+      ]
+    }
+  ]
+}

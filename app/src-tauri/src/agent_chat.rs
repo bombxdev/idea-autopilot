@@ -16,7 +16,13 @@ use crate::remote::ChatAi;
 use crate::state::AppState;
 use crate::{db, workspace};
 
-const TURN_TIMEOUT_SECS: u64 = 30 * 60;
+/// A turn is stopped only when the agent has said nothing for this long (stuck) — it used to be stopped after 30
+/// minutes whatever it was doing, so a long build was killed mid-way while it was busy (ISSUE-255)
+const QUIET_SECS: u64 = 20 * 60;
+/// …or after this long in all (a turn that never ends)
+const TURN_MAX_SECS: u64 = 3 * 60 * 60;
+/// a stopped turn carries on by itself this many times per message of the owner, then waits for the owner
+const AUTO_CARRY_MAX: u8 = 2;
 /// how much of the earlier conversation goes back into the prompt
 const HISTORY_CHARS: usize = 7000;
 const REPLY_KEEP: usize = 2500;
@@ -24,6 +30,10 @@ const REPLY_KEEP: usize = 2500;
 /// Never wait for the owner inside a reply: what the owner writes reaches you only after the reply ends, so a step that
 /// waits for their answer waits forever (a sign-up tool waited 4 hours for a reply typed in this chat — ISSUE-068).
 pub const WAIT_RULE: &str = "\nWhen you need something from the owner (an answer, a choice, a code, a human check on a website): do NOT wait for it inside this reply (no loop or timer waiting for an answer: the owner's messages reach you only after your reply ends). Ask with the app's question command (`ia question <idea id> \"question\" \"option 1|option 2\"`: it goes to the owner's phone as a tap-to-answer question), say so in your reply, and END the reply. The answer comes back to you as the next message.\n";
+
+/// Every turn (a headless AI may not open SESSION.md): build on what the conversation settled — Gemini drew the
+/// age chart from 2567 figures right after the chat had moved to 2568 (#41, ISSUE-210).
+pub const KEEP_RULE: &str = "Keep what this conversation already settled (data year and source, units, style, names) and build the new request on it. If what you find does not match (only an older year exists), say so plainly and ask before using it. Not sure which way the owner means: ask as above; if no answer comes within 30 seconds the app tells you to pick the way that best fits the owner's latest messages before this one.\n";
 
 /// The AIs this chat can drive.
 pub const KINDS: [&str; 3] = ["gemini", "opencode", "mistral"];
@@ -41,6 +51,10 @@ struct Chat {
     last_ai: ChatAi,
     /// the owner cut in: the running reply was stopped on purpose, go on with the next message
     cut: bool,
+    /// the account the last turn ran with (a later "อัตโนมัติ" message keeps it, ISSUE-199)
+    last_account: String,
+    /// how many times the current message was carried on by itself after a stop (ISSUE-255)
+    auto: u8,
 }
 
 static CHATS: LazyLock<Mutex<HashMap<i64, Chat>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -136,7 +150,7 @@ fn remember(dir: &std::path::Path, who: &str, text: &str) {
 
 /// The prompt of one turn: where to read the rules, what was said before, what the owner says now.
 fn build_prompt(id: i64, title: &str, past: &str, text: &str) -> String {
-    let mut p = format!("Idea #{id}: {title}\nRead SESSION.md in this folder first (how this chat works), then AGENTS.md (rules and context of this idea).\n");
+    let mut p = format!("Idea #{id}: {title}\nRead SESSION.md in this folder first (how this chat works), then AGENTS.md (rules and context of this idea), then MEDIA.md when it exists (how this idea's picture or video is made — follow it).\n");
     if !past.trim().is_empty() {
         p.push_str("\nThe conversation so far (oldest first):\n");
         p.push_str(past.trim());
@@ -144,6 +158,7 @@ fn build_prompt(id: i64, title: &str, past: &str, text: &str) -> String {
     }
     p.push_str("\nNow do what the owner asks. Answer briefly in the owner's language, then say what you changed.\n");
     p.push_str(WAIT_RULE);
+    p.push_str(KEEP_RULE);
     p.push_str("\nOwner: ");
     p.push_str(text);
     p.push('\n');
@@ -205,13 +220,16 @@ pub fn ask(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Re
         db::log_event(&st.db.lock(), "remote", Some(id), &format!("เปิดแชตกับ {}", label(agent)));
     }
     feed(app, id, format!("🙋 คุณ: {}", short(&crate::remote::shown(text), 400)), None);
+    crate::rounds::full_prompt(&app.state::<AppState>().db.lock(), id, &crate::remote::shown(text));
     let start_worker = {
         let mut m = CHATS.lock();
         let c = m.entry(id).or_default();
         c.agent = agent.to_string();
         c.stopped = false;
+        c.auto = 0;
         c.queue.push_back((text.to_string(), ai.clone()));
         c.last_ai = ai.clone();
+        crate::remote::remember_chat_account(&app.state::<AppState>(), id, &ai.account);
         let go = !c.running;
         c.running = true;
         go
@@ -224,6 +242,21 @@ pub fn ask(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Re
     }
     Ok(())
 }
+
+/// The message that carries a stopped turn on: what happened, then the owner's message again (the agent starts a new
+/// process each turn, so it needs the task restated; it reads the chat history and the folder for what is done).
+fn carry_on_text(text: &str, why: &str) -> String {
+    let what = if why == "quiet" {
+        "Your last turn printed nothing for 20 minutes, so it was stopped as stuck (a command that never returned, or a wait on a background process)."
+    } else {
+        "Your last turn ran for 3 hours, so it was stopped to take a breath."
+    };
+    // a carry-on of a carry-on keeps only the owner's own words
+    let owner = text.split(CARRY_SPLIT).last().unwrap_or(text).trim();
+    format!("{what} Carry on with the same task from where you stopped: first check what is already done (the files, PROGRESS.md, logs/agent-chat.md), then go on — do not start over, and do not wait on a background process without a time limit.{CARRY_SPLIT}{owner}")
+}
+
+const CARRY_SPLIT: &str = "\n\nThe task (the owner's message) was:\n";
 
 fn worker(app: &AppHandle, id: i64) {
     loop {
@@ -239,11 +272,15 @@ fn worker(app: &AppHandle, id: i64) {
             }
         };
         let Some(((text, ai), agent)) = next else { break };
-        if let Err(e) = turn(app, id, &agent, &text, &ai) {
+        // a failed turn is tried again, then handed to a backup (ISSUE-197; a limit goes to the backup at once, ISSUE-176)
+        let mut attempt = 1;
+        while let Err(e) = turn(app, id, &agent, &text, &ai) {
             feed(app, id, format!("⚠️ {e}"), Some("idle"));
-            // at the account's limit: the same message carries on with a backup account (ISSUE-176)
-            if e.starts_with("บัญชีนี้ชนลิมิต") && crate::remote::retry_on_backup(app, id, &text, &ai) {
-                return;
+            let stopped = CHATS.lock().get(&id).is_none_or(|c| c.stopped);
+            match crate::remote::after_failed_turn(app, id, &text, &ai, &e, attempt, stopped) {
+                crate::remote::AfterFail::Retry => attempt += 1,
+                crate::remote::AfterFail::Handed => return,
+                crate::remote::AfterFail::Stop => break,
             }
         }
     }
@@ -256,7 +293,21 @@ fn turn(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Resul
     let dir = workspace::idea_dir(&st.ws, &idea.slug);
     let want = ai.resolved(&st.db.lock(), id);
     // an account of another kind (the idea's own setting, say) is not this agent's login: use the agent's default
-    let account = if want.account.is_empty() { None } else { crate::accounts::find(&st.db.lock(), &want.account).filter(|a| a.kind == agent) };
+    let mut account = if want.account.is_empty() { None } else { crate::accounts::find(&st.db.lock(), &want.account).filter(|a| a.kind == agent) };
+    // no account of this kind named ("อัตโนมัติ" in a chat already open with Mistral): it ran with no key and no
+    // VIBE_HOME, so Vibe fell back to the Windows keyring and died "Reading API keys from the system keyring" (exit 1,
+    // #41). Use the account this chat last ran with, else the first one of this kind (ISSUE-199)
+    if account.is_none() {
+        let last = CHATS.lock().get(&id).map(|c| c.last_account.clone()).unwrap_or_default();
+        let c = st.db.lock();
+        let all: Vec<_> = crate::accounts::usable(&c).into_iter().filter(|a| a.kind == agent).collect();
+        account = all.iter().find(|a| a.id == last).or_else(|| all.first()).cloned();
+    }
+    if let Some(a) = &account {
+        if let Some(c) = CHATS.lock().get_mut(&id) {
+            c.last_account = a.id.clone();
+        }
+    }
     let account_id = account.as_ref().map(|a| a.id.clone()).unwrap_or_default();
     let model = match &account {
         Some(a) => {
@@ -266,6 +317,7 @@ fn turn(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Resul
         None => String::new(),
     };
 
+    crate::media::write_chat_brief(&st, &idea, &dir);
     let prompt = build_prompt(id, &idea.title, &history(&dir), text);
     // agents that take a file name read the prompt from logs/prompt.md; the others get it on stdin
     let _ = std::fs::create_dir_all(dir.join("logs"));
@@ -276,11 +328,17 @@ fn turn(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Resul
     let tools = crate::mcp::for_idea(&st.root, &crate::mcp::idea_tools(&st.db.lock(), id), &[]);
     crate::mcp::write_tools_md(&dir, &tools);
     let mut tool_env: Vec<(String, String)> = vec![];
-    if let Some(p) = crate::mcp::config_for(&st.root, &tools, &format!("chat{id}"), &[]) {
+    let media: Vec<(String, serde_json::Value)> = crate::media::mcp_entry(&st, id).into_iter().collect();
+    if let Some(p) = crate::mcp::config_for(&st.root, &tools, &format!("chat{id}"), &media) {
         crate::mcp::apply_to_run(agent, &p, &dir, &mut inv.args, &mut tool_env, &[]);
     }
     remember(&dir, "Owner", text);
 
+    if agent == "mistral" {
+        // one JSON line per step as it happens: plain text came only at the very end, so a 5-minute search looked
+        // stuck at "ส่งให้ Mistral Vibe…" (ISSUE-199)
+        inv.args.extend(["--output".to_string(), "streaming".to_string()]);
+    }
     let mut cmd = Command::new(&inv.program);
     cmd.envs(tool_env);
     cmd.args(&inv.args).current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -314,10 +372,19 @@ fn turn(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Resul
     let started = std::time::Instant::now();
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let done2 = done.clone();
+    // seconds since `started` when the agent last printed anything (stdout or stderr)
+    let heard = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let heard2 = heard.clone();
+    let why_stop: Arc<Mutex<Option<&'static str>>> = Arc::new(Mutex::new(None));
+    let why2 = why_stop.clone();
     std::thread::spawn(move || {
         while !done2.load(std::sync::atomic::Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_secs(5));
-            if started.elapsed().as_secs() > TURN_TIMEOUT_SECS {
+            let now = started.elapsed().as_secs();
+            let quiet = now.saturating_sub(heard2.load(std::sync::atomic::Ordering::Relaxed));
+            let why = if quiet > QUIET_SECS { Some("quiet") } else if now > TURN_MAX_SECS { Some("long") } else { None };
+            if why.is_some() {
+                *why2.lock() = why;
                 kill(&watch);
                 break;
             }
@@ -325,9 +392,11 @@ fn turn(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Resul
     });
     let err_tail: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let et = err_tail.clone();
+    let heard_err = heard.clone();
     let err_thread = std::thread::spawn(move || {
         if let Some(e) = stderr {
             for l in BufReader::new(e).lines().map_while(Result::ok) {
+                heard_err.store(started.elapsed().as_secs(), std::sync::atomic::Ordering::Relaxed);
                 let mut g = et.lock();
                 g.push(crate::runner::strip_ansi(&l));
                 let n = g.len();
@@ -339,11 +408,27 @@ fn turn(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Resul
     });
 
     let mut reply = String::new();
+    let mut seen = std::collections::HashSet::new();
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        heard.store(started.elapsed().as_secs(), std::sync::atomic::Ordering::Relaxed);
         let clean = crate::runner::strip_ansi(&line);
-        let t = clean.trim();
+        let mut t = clean.trim();
         if t.is_empty() {
             continue;
+        }
+        let said;
+        if agent == "mistral" {
+            match vibe_line(t, &mut seen) {
+                VibeLine::Say(s) => {
+                    said = s;
+                    t = &said;
+                }
+                VibeLine::Step(s) => {
+                    feed(app, id, s, None);
+                    continue;
+                }
+                VibeLine::Skip => continue,
+            }
         }
         if reply.chars().count() < REPLY_KEEP * 2 {
             reply.push_str(t);
@@ -363,7 +448,7 @@ fn turn(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Resul
         })
     }
     .unwrap_or(false);
-    let timed_out = started.elapsed().as_secs() > TURN_TIMEOUT_SECS;
+    let timed_out = *why_stop.lock();
     let ok = status.map(|s| s.success()).unwrap_or(false);
     // keep the end of the reply: that is where the agent says what it did
     let n = reply.chars().count();
@@ -375,8 +460,31 @@ fn turn(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Resul
         feed(app, id, "✋ หยุดรอบนี้ตามที่คุณสั่ง — ส่งข้อความของคุณต่อเลย".into(), None);
         return Ok(());
     }
-    if timed_out {
-        return Err(format!("{} ทำรอบนี้นานเกิน {} นาที จึงหยุดไว้ — สั่งต่อได้เลย (มันอ่านบทสนทนาเดิมและไฟล์ในโฟลเดอร์ต่อ)", label(agent), TURN_TIMEOUT_SECS / 60));
+    if let Some(why) = timed_out {
+        let mins = started.elapsed().as_secs() / 60;
+        let what = if why == "quiet" {
+            format!("{} ไม่มีความเคลื่อนไหวเลย {} นาที (น่าจะค้าง) จึงหยุดรอบนี้ หลังทำไป {mins} นาที", label(agent), QUIET_SECS / 60)
+        } else {
+            format!("{} ทำรอบนี้ครบ {} ชั่วโมง จึงหยุดพักรอบนี้", label(agent), TURN_MAX_SECS / 3600)
+        };
+        // carry on by itself (up to AUTO_CARRY_MAX times for one message of the owner) instead of leaving the work
+        // half done until the owner notices (ISSUE-255)
+        let again = {
+            let mut m = CHATS.lock();
+            match m.get_mut(&id) {
+                Some(c) if !c.stopped && c.auto < AUTO_CARRY_MAX => {
+                    c.auto += 1;
+                    c.queue.push_front((carry_on_text(text, why), ai.clone()));
+                    Some(c.auto)
+                }
+                _ => None,
+            }
+        };
+        if let Some(n) = again {
+            feed(app, id, format!("⏱ {what} — ให้ทำต่อเองจากที่ค้าง (ครั้งที่ {n}/{AUTO_CARRY_MAX})"), None);
+            return Ok(());
+        }
+        return Err(format!("{what} — ทำต่อเองครบ {AUTO_CARRY_MAX} ครั้งแล้ว สั่งต่อได้เลย (มันอ่านบทสนทนาเดิมและไฟล์ในโฟลเดอร์ต่อ)"));
     }
     if !ok {
         let tail = err_tail.lock().join("\n");
@@ -395,6 +503,50 @@ fn turn(app: &AppHandle, id: i64, agent: &str, text: &str, ai: &ChatAi) -> Resul
     }
     feed(app, id, "✅ จบรอบนี้".into(), None);
     Ok(())
+}
+
+enum VibeLine {
+    /// words the AI says to the owner (the reply)
+    Say(String),
+    /// a step it takes, shown in the feed so a long turn does not look stuck
+    Step(String),
+    Skip,
+}
+
+/// One line of Vibe's `--output streaming` (ISSUE-199). A line that is not JSON is kept as words (an older Vibe).
+fn vibe_line(l: &str, seen: &mut std::collections::HashSet<String>) -> VibeLine {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(l) else { return VibeLine::Say(l.to_string()) };
+    let s = |p: &str| v.pointer(p).and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+    match s("/type").as_str() {
+        "message" if s("/role") == "assistant" => {
+            let text: Vec<String> = v["content"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|c| c["text"].as_str()).map(str::to_string).collect())
+                .unwrap_or_default();
+            let text = text.join("\n");
+            if text.trim().is_empty() {
+                VibeLine::Skip
+            } else {
+                VibeLine::Say(text)
+            }
+        }
+        "effect" => {
+            // the same step may come again as it finishes: show it once
+            if !seen.insert(s("/id")) {
+                return VibeLine::Skip;
+            }
+            let what = [s("/detail/display/summary"), s("/detail/display/message"), s("/title")].into_iter().find(|x| !x.is_empty()).unwrap_or_default();
+            let one: String = what.split_whitespace().collect::<Vec<_>>().join(" ");
+            let one = if one.chars().count() > 140 { format!("{}…", one.chars().take(140).collect::<String>()) } else { one };
+            let icon = match s("/detail/kind").as_str() {
+                "shell" => "⚙️",
+                k if k.contains("web") || one.contains("http") => "🌐",
+                _ => "🔧",
+            };
+            VibeLine::Step(format!("{icon} {one}"))
+        }
+        _ => VibeLine::Skip,
+    }
 }
 
 /// Close the chat: stop a running turn and forget the queue (the conversation stays in logs/agent-chat.md and is
@@ -416,6 +568,31 @@ pub fn stop(id: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_turn_carries_on_with_the_owners_own_words() {
+        let once = carry_on_text("build the demo clip", "quiet");
+        assert!(once.contains("stuck") && once.ends_with("build the demo clip"));
+        // carried on twice: the task is said once, not nested
+        let twice = carry_on_text(&once, "long");
+        assert!(twice.contains("3 hours") && twice.ends_with("build the demo clip"));
+        assert_eq!(twice.matches(CARRY_SPLIT).count(), 1);
+    }
+
+    #[test]
+    fn vibe_streaming_lines_become_steps_and_the_reply() {
+        let mut seen = std::collections::HashSet::new();
+        let user = r#"{"id":"u1","type":"message","role":"user","content":[{"type":"text","text":"hi"}]}"#;
+        assert!(matches!(vibe_line(user, &mut seen), VibeLine::Skip));
+        let think = r#"{"id":"r1","type":"reasoning","text":"thinking"}"#;
+        assert!(matches!(vibe_line(think, &mut seen), VibeLine::Skip));
+        let step = r#"{"id":"e1","type":"effect","title":"file_system.bash","detail":{"kind":"shell","display":{"summary":"bash: ls -la"}}}"#;
+        assert!(matches!(vibe_line(step, &mut seen), VibeLine::Step(s) if s == "⚙️ bash: ls -la"));
+        assert!(matches!(vibe_line(step, &mut seen), VibeLine::Skip), "the same step once");
+        let say = r#"{"id":"a1","type":"message","role":"assistant","content":[{"type":"text","text":"Done."}]}"#;
+        assert!(matches!(vibe_line(say, &mut seen), VibeLine::Say(s) if s == "Done."));
+        assert!(matches!(vibe_line("plain words", &mut seen), VibeLine::Say(s) if s == "plain words"));
+    }
 
     #[test]
     fn the_prompt_carries_the_conversation_and_the_new_message() {

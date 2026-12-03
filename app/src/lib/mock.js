@@ -73,6 +73,15 @@ const state = {
     today_allowance: 6.5, bot_used_today: 3.2, five_cap: 95, sprint: false, turbo: false, paused: false, hours_to_reset: 98, next_work_start: now + 12 * H,
   },
   snap: { ts: now - 120, five_pct: 22, five_reset: now + 3 * H, week_pct: 58, week_reset: now + 98 * H, source: "cache" },
+  // every account's week in four parts (ISSUE-193): window, window, Codex not read yet, pay-as-you-go key, daily limit
+  quota: [
+    { id: "claude01", label: "STA Claude Personal", kind: "claude", limit: "window", active: false, real: true, window: true, reserve_pct: null, reset: now + 98 * H, week: 88, parts: { you: 78, bot: 10, keep: 12, left: 0, today_left: 0 } },
+    { id: "codex01", label: "Codex_Second", kind: "codex", limit: "window", active: true, real: true, window: true, reserve_pct: 0, reset: now + 98 * H, week: 3, parts: { you: 0, bot: 3, keep: 3, left: 94, today_left: 13 } },
+    { id: "codex02", label: "STA Codex Shared", kind: "codex", limit: "window", active: false, real: true, window: true, reserve_pct: 40, reset: now + 60 * H, week: 61, parts: { you: 55, bot: 6, keep: 0, left: 36, today_left: 8 } },
+    { id: "codex03", label: "Codex ใหม่", kind: "codex", limit: "window", active: false, real: false, window: false, reserve_pct: null },
+    { id: "gemini01", label: "Gemini (API key)", kind: "gemini", limit: "paid", active: false, real: false, window: false, reserve_pct: null },
+    { id: "groq01", label: "Groq", kind: "opencode", limit: "daily", active: false, real: false, window: false, reserve_pct: null },
+  ],
   idea_ai: { 1: { account: "codex01", model: "gpt-6.1-sol", effort: "high", skills: [], team: "web-app", backups: ["claude01"] } },
   accounts: [
     { id: "claude01", label: "claude01", kind: "claude", shared: true, active: true,
@@ -198,6 +207,26 @@ const handlers = {
   },
   cli_install_command: ({ kind }) => "npm install -g @google/gemini-cli",
   cli_install_start: () => null,
+  cli_updates: () => ({ running: false, checked: Math.floor(Date.now() / 1000), items: [{ kind: "gemini", label: "Gemini CLI", current: "0.30.0", latest: "0.71.1", newer: true, error: "", command: "npm install -g @google/gemini-cli@latest", cannot: "" }, { kind: "codex", label: "Codex CLI (OpenAI)", current: "0.166.0", latest: "0.170.2", newer: true, error: "", command: "npm install -g @openai/codex@latest", cannot: "" }, { kind: "claude", label: "Claude Code", current: "2.1.329", latest: "2.1.329", newer: false, error: "", command: "claude.exe update", cannot: "" }] }),
+  cli_updates_check: () => null,
+  cli_update_start: ({ kinds }) => { globalThis.__cliUpd = { kind: kinds[0], state: "error", mode: "update", lines: ["$ npm install -g @google/gemini-cli@latest", "npm error code EACCES", "npm error syscall mkdir"], message: "อัปเดต Gemini CLI ไม่สำเร็จ", cause: "เครื่องนี้ไม่ให้สิทธิ์เขียนโฟลเดอร์ที่ติดตั้งโปรแกรมไว้ (มักเป็นคอมฯ ที่ทำงานที่ไม่มีสิทธิ์ admin)", steps: [{ text: "ย้ายที่ติดตั้งไปไว้ในโฟลเดอร์ของคุณเอง (ไม่ต้องใช้ admin) — รันใน cmd", cmd: "npm config set prefix \"%APPDATA%\\npm\"" }, { text: "แล้วติดตั้งใหม่ จากนั้นปิดแล้วเปิดแอปนี้ใหม่", cmd: "npm install -g @google/gemini-cli@latest" }, { text: "หรือขอให้ฝ่าย IT รันคำสั่งนี้ให้", cmd: "npm install -g @google/gemini-cli@latest" }], net: false }; return null; },
+  // making pictures (ISSUE-183)
+  media_status: () => ({ on: mockMedia.on, cf_account: "", ffmpeg: "C:/ffmpeg/bin/ffmpeg.exe", voice: "", voice_status: { ready: true, python: "C:/Python313/python.exe" }, providers: [
+    { id: "codex:codex01", label: "Codex · Codex งาน", note: "ใช้เครื่องมือสร้างภาพของ Codex ด้วยบัญชี Codex ที่ล็อกอินไว้", enabled: true, ready: true, why: "", has_key: false },
+    { id: "codex:codex02", label: "Codex · codex02", note: "ใช้เครื่องมือสร้างภาพของ Codex ด้วยบัญชี Codex ที่ล็อกอินไว้", enabled: true, ready: false, why: "บัญชีนี้ใช้ไม่ได้ตอนนี้ (ปิดอยู่ ชนลิมิต หรือหลุดล็อกอิน)", has_key: false },
+    { id: "cloudflare", label: "Cloudflare Workers AI (FLUX schnell)", note: "ฟรีวันละประมาณ 500 ภาพ", enabled: true, ready: false, why: "ใส่ Account ID และ API token ก่อน", has_key: false },
+    { id: "pollinations", label: "Pollinations", note: "ฟรี ไม่ต้องมี key", enabled: true, ready: true, why: "", has_key: false } ] }),
+  media_key: () => null,
+  super_status: () => mockSuper,
+  account_reserve_set: () => null,
+  account_owner_use_set: () => null,
+  media_choices: ({ team } = {}) => ({ on: mockMedia.on, first: "Codex งาน", team: team ? { name: "ทีมออกแบบ", drawers: [{ role: "นักวาด", account: "codex01", name: "Codex งาน" }, { role: "นักออกแบบปก", account: "codex02", name: "codex02" }] } : { name: "", drawers: [] },
+    image: [{ id: "auto", label: "อัตโนมัติ (เลือกตามสิ่งที่พิมพ์)", ready: true, group: "" }, { id: "carousel", label: "Carousel", ready: true, free: true, group: "free" }, { id: "meme", label: "Meme — Expectation vs Reality", ready: true, free: true, group: "free" }, { id: "comic", label: "Stickman comic", ready: true, free: true, group: "free" }, { id: "code", label: "วาดด้วยโค้ด — กราฟ แผนภาพ ข้อความไทย", ready: true, group: "code" },
+      { id: "codex:codex01", label: "Codex · Codex งาน", ready: true, group: "gen" }, { id: "codex:codex02", label: "Codex · codex02", ready: false, why: "บัญชีนี้ใช้ไม่ได้ตอนนี้", group: "gen" }, { id: "pollinations", label: "Pollinations", ready: true, group: "gen" }],
+    video: [{ id: "auto", label: "อัตโนมัติ — AI เลือกวิธีทำด้วยโค้ด", ready: true, group: "" }, { id: "stickman", label: "Stickman story", ready: true, free: true, group: "free" }, { id: "top", label: "Top 5 countdown", ready: true, free: true, group: "free" }, { id: "quiz", label: "Quiz", ready: true, free: true, group: "free" }, { id: "kinetic", label: "Kinetic typography", ready: true, free: true, group: "free" }, { id: "chat", label: "Chat story", ready: true, free: true, group: "free" }, { id: "podcast", label: "Podcast", ready: true, free: true, group: "free" }, { id: "chalkboard", label: "Chalkboard", ready: true, free: true, group: "free" }, { id: "rubberhose", label: "Rubber hose 1930s", ready: true, free: true, group: "free" }, { id: "blockfilm", label: "Blockfilm", ready: true, free: true, group: "free" }, { id: "toon3d", label: "Cartoon 3D + physics", ready: true, free: true, group: "free" }, { id: "retrofps", label: "Retro FPS", ready: true, free: true, group: "free" }, { id: "obby", label: "Obby — Roblox-style blocky avatars", ready: true, free: true, group: "free" }, { id: "html", label: "Motion graphic ข้อความไทย (HTML + GSAP)", ready: true, group: "code" }, { id: "slides", label: "สไลด์ภาพ + ข้อความ (ffmpeg)", ready: true, group: "code" }, { id: "manim", label: "แอนิเมชันอธิบาย (Manim)", ready: true, group: "code" }, { id: "motion", label: "Motion graphic (Motion Canvas / Remotion)", ready: true, group: "code" }, { id: "gemini:x", label: "Gemini · Veo", ready: false, why: "รอเพดานเงิน (เฟส 2)", group: "gen" }] }),
+  media_list: ({ id }) => (id === 1 ? [{ name: "cover.png", kind: "image", bytes: 300000, made: Math.floor(Date.now() / 1000) - 600, prompt: "a cover", provider: "codex:codex01", provider_label: "Codex · Codex งาน", preview: MOCK_PIC }, { name: "intro.mp4", kind: "video", bytes: 900000, made: Math.floor(Date.now() / 1000) - 3600, preview: null }] : []),
+  idea_image: () => MOCK_PIC,
+  media_history: ({ id }) => (id === 1 ? [{ ts: Math.floor(Date.now() / 1000) - 600, provider: "codex:codex01", provider_label: "Codex · Codex งาน", prompt: "a cover", file: "cover.png", status: "ok", error: "", model: "gpt-image (Codex)", tokens: 18420, tokens_note: "" }, { ts: Math.floor(Date.now() / 1000) - 3000, provider: "code", provider_label: "วาดด้วยโค้ด", prompt: "chart.svg", file: "chart.png", status: "ok", error: "", model: "Gemini · Gemini 3 Pro", tokens: null, tokens_note: "ไม่ได้นับ" }] : []),
   video_addon_status: () => ({
     lang: "th",
     ffmpeg: { found: true, own: false, path: "C:\ffmpeg\bin\ffmpeg.exe", size_mb: 88, label: "ffmpeg 7.1.1" },
@@ -233,7 +262,7 @@ const handlers = {
   video_addon_remove: () => null,
   model_check_now: () => 1,
   sessions_overview: () => ({ idle_min: 45, has_claude: true, resumable: [{ idea_id: 3, title: "ระบบจองคิวร้านตัดผม", last: Math.floor(Date.now() / 1000) - 7200 }], open: [{ idea_id: 1, name: "Idea#1 : เกมการ์ด", status: "idle", agent: "claude", started: Math.floor(Date.now() / 1000) - 900, idle_secs: 300, feed: [{ ts: Math.floor(Date.now() / 1000) - 300, text: "💬 แก้ปุ่มเสร็จแล้ว" }] }, { idea_id: 2, name: "Idea#2 · Codex", status: "working", agent: "codex", started: Math.floor(Date.now() / 1000) - 400, idle_secs: 20, feed: [] }, { idea_id: 5, name: "Idea#5 · Mistral Vibe", status: "idle", agent: "mistral", started: Math.floor(Date.now() / 1000) - 200, idle_secs: 100, feed: [] }] }),
-  cli_install_status: () => ({ kind: "gemini", state: "error", lines: ["$ npm install -g @google/gemini-cli", "npm error code ENOTFOUND"], message: "ติดตั้งไม่สำเร็จ — ดูข้อความด้านล่าง หรือรันคำสั่งเองใน terminal" }),
+  cli_install_status: () => globalThis.__cliUpd ?? ({ kind: "gemini", state: "error", lines: ["$ npm install -g @google/gemini-cli", "npm error code ENOTFOUND"], message: "ติดตั้งไม่สำเร็จ — ดูข้อความด้านล่าง หรือรันคำสั่งเองใน terminal" }),
   accounts_list: () => ({
     accounts: [
       ...(location.search.includes("connfail") ? [{ id: "claude02", kind: "claude", kind_label: "Claude Code", label: "Claude บ้าน", enabled: true, vendor: "anthropic", vendor_label: "Anthropic — Claude", auth: "login", key_set: false, base_url: "", needs_model: false, isolated: true, model: "auto", effort: "auto", installed: true, logged_in: true, real_quota: true, effort_supported: true, allowed: false, reason: "เชื่อมต่อไม่ได้", last_test: { ok: false, ts: Math.floor(Date.now() / 1000) - 600, error: "exit Some(1): Please run /login" }, problem: { kind: "auth", cause: "การล็อกอินของบัญชีนี้หลุดหรือหมดอายุ", fix: "กด “ล็อกอินใหม่” แล้วทำตามในหน้าต่างที่เปิดขึ้น", action: "login", until: Math.floor(Date.now() / 1000) + 3600 } }] : []),
@@ -245,18 +274,19 @@ const handlers = {
       { id: "deepseek01", kind: "claude", kind_label: "Claude Code", label: "", enabled: false, vendor: "deepseek", vendor_label: "DeepSeek", auth: "key", key_set: true, base_url: "", needs_model: true, isolated: true, model: "deepseek-chat", effort: "auto", installed: true, logged_in: true, real_quota: false, quota: { five: 3, week: 8, source: "budget" }, effort_supported: true , budget: { five_h: 3, week_h: 10 }, limit: { kind: "paid", text: "จ่ายตามโทเคนจากยอดเงินที่เติมไว้ ไม่มีรอบ 5 ชม./สัปดาห์ — เงินหมดแล้วจึงหยุด", balance: "ยอดเงินคงเหลือ 4.12 USD" } },
     ],
     vendors: [
+      { id: "local", label: "Local model ในเครื่อง (Ollama / LM Studio · OpenAI-compatible)", runner: "qwen", auth: ["key"], note: "โมเดลที่รันบนเครื่องคุณเอง ฟรี ไม่มีโควต้า", base_url: "http://localhost:11434/v1", models: [], installed: true, install: "npm install -g @qwen-code/qwen-code", needs_model: true, presets: [{ name: "Ollama", url: "http://localhost:11434/v1" }, { name: "LM Studio", url: "http://localhost:1234/v1" }, { name: "llama.cpp server", url: "http://localhost:8080/v1" }, { name: "vLLM", url: "http://localhost:8000/v1" }] },
       { id: "anthropic", label: "Anthropic — Claude", runner: "claude", auth: ["login", "key"], note: "Claude Code: sign in or API key", base_url: "", models: ["opus", "sonnet", "haiku"], installed: true, install: "npm install -g @anthropic-ai/claude-code", needs_model: false },
       { id: "antigravity", label: "Google — Antigravity CLI", runner: "antigravity", auth: ["login"], note: "Antigravity CLI (agy): ล็อกอินบัญชี Google (ฟรีมีโควต้ารายสัปดาห์) · แอปอ่านโควต้าจริงจาก agy /usage", base_url: "", models: ["gemini-4-hydrogen-high", "gemini-3.8-flash-low"], installed: true, install: "", needs_model: false },
       { id: "qwencloud", label: "QwenCloud — Token Plan (Qwen Code)", runner: "qwen", auth: ["key"], note: "ผ่าน Qwen Code (qwen) ด้วย key ของ QwenCloud Token Plan", base_url: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1", models: ["qwen3.8-max", "qwen3.7-plus"], installed: true, install: "", needs_model: false },
       { id: "qwen-coding", label: "Alibaba Model Studio — Coding Plan (Qwen Code)", runner: "qwen", auth: ["key"], note: "ผ่าน Qwen Code ด้วย key ของ Coding Plan (ขึ้นต้น sk-sp-)", base_url: "https://coding-intl.dashscope.aliyuncs.com/v1", models: ["qwen3.7-plus"], installed: true, install: "", needs_model: false },
-      { id: "mistral", label: "Mistral — Vibe (Devstral)", runner: "mistral", auth: ["key"], note: "Mistral Vibe: API key", base_url: "", models: ["devstral-medium-latest"], installed: false, install: "uv tool install mistral-vibe", needs_model: false },
+      { id: "mistral", label: "Mistral — Vibe (Devstral)", runner: "mistral", auth: ["key"], note: "Mistral Vibe: API key", base_url: "", models: ["devstral-medium-latest"], installed: false, install: "uv tool install --python 3.12 mistral-vibe", needs_model: false },
       { id: "deepseek", label: "DeepSeek", runner: "claude", auth: ["key"], note: "via Claude Code", base_url: "https://api.deepseek.com/anthropic", models: ["deepseek-chat", "deepseek-reasoner"], installed: true, install: "", needs_model: true },
     ],
     kinds: [
       { id: "claude", label: "Claude Code", installed: true, install: "" }, { id: "codex", label: "Codex CLI", installed: true, install: "" },
       { id: "antigravity", label: "Antigravity CLI (Google)", installed: true, install: "" },
       { id: "qwen", label: "Qwen Code (Alibaba)", installed: true, install: "" },
-      { id: "mistral", label: "Mistral Vibe", installed: false, install: "uv tool install mistral-vibe" },
+      { id: "mistral", label: "Mistral Vibe", installed: false, install: "uv tool install --python 3.12 mistral-vibe" },
     ],
   }),
   account_models: ({ id }) => id === "claude01" ? ({ source: "known", runner: "claude", efforts: ["low", "medium", "high", "xhigh", "max"], hidden: [], hidden_counts: {}, checking: false,
@@ -277,10 +307,11 @@ const handlers = {
   idea_languages: ({ id }) => (id === 1 ? [{ name: "Rust", color: "#dea584", bytes: 629, pct: 62.9 }, { name: "Svelte", color: "#ff3e00", bytes: 263, pct: 26.3 }, { name: "HTML", color: "#e34c26", bytes: 52, pct: 5.2 }, { name: "JavaScript", color: "#f1e05a", bytes: 34, pct: 3.4 }, { name: "PowerShell", color: "#012456", bytes: 8, pct: 0.8 }, { name: "Java", color: "#b07219", bytes: 6, pct: 0.6 }, { name: "CSS", color: "#663399", bytes: 5, pct: 0.5 }, { name: "Shell", color: "#89e051", bytes: 3, pct: 0.3 }] : []),
   codex_thread: ({ id }) => (id === 1 ? { thread: "019a-demo-thread", account: "codex01", command: "codex resume 019a-demo-thread" } : null),
   idea_ask: ({ id, text, replace }) => { const x = state.sessions.find((s) => s.idea_id === id); if (x) { x.feed.push({ ts: Math.floor(Date.now() / 1000), text: `🙋 คุณ: ${replace ? "✏️ " : ""}${text}` }); x.status = "working"; } return null; },
-  list_ideas: () => ({ ideas, questions, stages }),
+  // #41 is a picture job: the board must not show it, the gallery does (ISSUE-194)
+  list_ideas: () => ({ ideas: [...ideas.map((i) => (mockAdopted[i.id] ? { ...i, media_kind: mockAdopted[i.id] } : i)).map((i) => (i.id === 2 ? { ...i, favorite: true } : i)), { ...ideas[0], id: 41, slug: "idea-0041", title: "โลโก้ร้านกาแฟแมว", status: "done", pinned: false, media_kind: "image", favorite: true }], questions, stages }),
   idea_rounds: () => [
-    { id: 2, started: Math.floor(Date.now() / 1000) - 1800, updated: Math.floor(Date.now() / 1000) - 1500, prompt: "หาวิธีปรับให้ตารางแม่นขึ้น", answer: "**จุดที่คุ้มที่สุดคือปรับการตัดสินโครงสร้างตาราง**\n\n| ตัวช่วย | เหมาะช่วยอะไร |\n|---|---|\n| pdfplumber | ตรวจขอบตาราง |\n| PP-StructureV3 | layout หลายคอลัมน์ |\n\nบันทึกไว้ใน [IMPROVEMENT-RESEARCH.md](IMPROVEMENT-RESEARCH.md)\n\n➡️ ลองแก้ routing ตารางแล้วทดสอบ 19 PDF ใหม่\n➡️ ทดลอง PP-StructureV3 กับหน้าที่ยังพัง", next: ["ลองแก้ routing ตารางแล้วทดสอบ 19 PDF ใหม่", "ทดลอง PP-StructureV3 กับหน้าที่ยังพัง"], says: ["จะอ่านรายงานเดิมก่อน", "ลอง probe 5 PDF ด้วย use_layout=False"], steps: 23, files: ["IMPROVEMENT-RESEARCH.md", "REPORT.md"], problems: [{ text: "ขาดไลบรารี Python (paddleocr) ที่สคริปต์ต้องใช้ — AI ต้องติดตั้งก่อนหรือเลือกวิธีอื่น", raw: "ModuleNotFoundError: No module named 'paddleocr'" }], note: "ค้นแล้ว จุดปรับหลักคือแยกตาราง/คอลัมน์", done: true, imported: false },
-    { id: 1, started: Math.floor(Date.now() / 1000) - 90000, updated: Math.floor(Date.now() / 1000) - 89000, prompt: "เทียบ 3 ตัวให้หน่อย", answer: "เทียบครบ 11 PDF แล้ว OpenThai เด่นสุดกับหน้าสแกน", next: [], says: [], steps: 40, files: [], problems: [], note: "", done: true, imported: true },
+    { id: 2, started: Math.floor(Date.now() / 1000) - 1800, updated: Math.floor(Date.now() / 1000) - 1500, prompt: "หาวิธีปรับให้ตารางแม่นขึ้น ใช้ `fitz` อ่าน PDF แล้วเทียบกับผลนี้\n```\nOCR ไทย-อังกฤษ ตัวไหนแม่นและคุ้มสุด?\nTyphoon OCR 2 2B -> โดยรวมแม่น 82.73%\nAksonOCR-Lite -> 54.03%\nGPT-6 Luna -> 76.70%\nบรรทัดที่ 5\nบรรทัดที่ 6\n```\nแล้วสรุปเป็นตาราง", answer: "**จุดที่คุ้มที่สุดคือปรับการตัดสินโครงสร้างตาราง**\n\n| ตัวช่วย | เหมาะช่วยอะไร |\n|---|---|\n| pdfplumber | ตรวจขอบตาราง |\n| PP-StructureV3 | layout หลายคอลัมน์ |\n\nบันทึกไว้ใน [IMPROVEMENT-RESEARCH.md](IMPROVEMENT-RESEARCH.md)\n\n➡️ ลองแก้ routing ตารางแล้วทดสอบ 19 PDF ใหม่\n➡️ ทดลอง PP-StructureV3 กับหน้าที่ยังพัง", next: ["ลองแก้ routing ตารางแล้วทดสอบ 19 PDF ใหม่", "ทดลอง PP-StructureV3 กับหน้าที่ยังพัง"], says: ["จะอ่านรายงานเดิมก่อน", "ลอง probe 5 PDF ด้วย use_layout=False"], steps: 23, files: ["IMPROVEMENT-RESEARCH.md", "REPORT.md"], problems: [{ text: "ขาดไลบรารี Python (paddleocr) ที่สคริปต์ต้องใช้ — AI ต้องติดตั้งก่อนหรือเลือกวิธีอื่น", raw: "ModuleNotFoundError: No module named 'paddleocr'" }], note: "ค้นแล้ว จุดปรับหลักคือแยกตาราง/คอลัมน์", done: true, imported: false },
+    { id: 1, cut: true, ai: "Mistral_MrTeam · GLM-5.3 (Mistral Hosted)", tokens: 152000, started: Math.floor(Date.now() / 1000) - 90000, updated: Math.floor(Date.now() / 1000) - 89000, prompt: "เทียบ 3 ตัวให้หน่อย", answer: "เทียบครบ 11 PDF แล้ว OpenThai เด่นสุดกับหน้าสแกน", next: [], says: [], steps: 40, files: [], problems: [], note: "", done: true, imported: true },
   ],
   get_idea: ({ id }) => ({
     idea: ideas.find((i) => i.id === id), files: { report: md, idea: "# ไอเดีย\n\nข้อความเดิมของคุณ" },
@@ -307,6 +338,8 @@ const handlers = {
   }),
   get_policy: () => ({ agents: {}, learned_at: 0 }),
   sync_status: () => ({ machine: "demo-pc", mode: "standalone", brain_dir: "C:/IdeaAutopilot/brain", brain_personal_dir: "C:/IdeaAutopilot/brain/personal", brain_work_dir: "C:/IdeaAutopilot/brain/work", brain_work_keywords: [], brain_exported: 0 }),
+  phone_link: () => ({ on: true, port: 47822, hosts: ["192.168.1.20", "100.101.102.103"], machine: "demo-pc", kid: "a1b2c3d4", repo: "demo/idea-autopilot-data", has_gh_token: false, code: "IA1-demo", link: "ideaautopilot://pair?c=IA1-demo", qr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1zM10 10h2v2h-2z" fill="#000"/></svg>', last_seen: Math.floor(Date.now() / 1000) - 300, last_peer: "192.168.1.31" }),
+  phone_link_reset: () => ({ on: true, port: 47822, hosts: ["192.168.1.20"], machine: "demo-pc", kid: "ffff0000", repo: null, has_gh_token: false, code: "IA1-new", link: "ideaautopilot://pair?c=IA1-new", qr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/></svg>', last_seen: 0, last_peer: "" }),
   list_days: () => [],
   library: () => ideas.filter((i) => i.status !== "inbox").map((i) => ({ ...i, snippet: null })),
   get_events: () => [],
@@ -359,6 +392,18 @@ function toEnglish(v) {
 }
 
 // team roles (roles.rs) for the preview
+const mockMedia = { on: true };
+// Super Autopilot (ISSUE-186)
+const mockAdopted = {};
+const mockSuper = { picks: [{ id: 1, title: "เกมการ์ดเล่นสั้นบนเว็บ", status: "done" }, { id: 8, title: "แจ้งสายเข้าข้ามเครื่องผ่านเน็ต", status: "done" }], candidates: [{ id: 4, title: "เทียบดัชนีค้นหา second brain", status: "done" }, { id: 17, title: "ปุ่ม Macro สั่งเปิดแอป", status: "ready" }], on: true, scope_ideas: true, scope_new: true, auto_small: true, auto_pct: 1, daily_pct: 20, spent_today: 0.6, left_today: 1.4, proposals: [
+  { id: 1, kind: "improve", idea_id: 1, idea_title: "เกมการ์ดเล่นสั้นบนเว็บ", title: "เพิ่มโหมดฝึกเล่นสำหรับมือใหม่", why: "ลองเล่นเองแล้วรอบแรกงงกติกา 3 จุด และงานวิจัย onboarding บอกว่าโหมดฝึก 60 วินาทีเพิ่มคนเล่นต่อได้ราว 20%", sources: ["https://example.com/onboarding"], change: "modules/tutorial/ + ปุ่มเปิดในหน้าแรก", metric: "จำนวนคลิกก่อนเข้าใจกติกา", pass_rule: "ลดลงอย่างน้อย 30%", est_pct: 0.8, impact: 4, confidence: 4, size: "S", score: 20, state: "proposed", auto: false, branch: "", result: "", result_note: "", evidence: [], steps: 0, updated: 1795800000 },
+  { id: 2, kind: "new", idea_id: null, title: "แอปจดรายจ่ายด้วยเสียงภาษาไทย ทำงานออฟไลน์", why: "คุณจดไอเดียเรื่องเงินและเสียงไว้หลายข้อ และตอนนี้มีโมเดลถอดเสียงไทยฟรีที่รันในเครื่องได้แล้ว", sources: [], change: "แอปมือถือ 1 หน้า", metric: "จดรายการได้ใน 5 วินาที", pass_rule: "ถอดเสียงถูก ≥ 90%", est_pct: 3, impact: 4, confidence: 3, size: "M", score: 4, state: "proposed", auto: false, branch: "", result: "", result_note: "", evidence: [], steps: 0, updated: 1795790000 },
+  { id: 3, kind: "improve", idea_id: 1, idea_title: "เกมการ์ดเล่นสั้นบนเว็บ", title: "โหลดหน้าเร็วขึ้นด้วยการบีบรูปการ์ด", why: "หน้าแรกโหลด 2.8 วินาที รูปการ์ดเป็น PNG ใหญ่", sources: [], change: "modules/img-opt/", metric: "เวลาโหลด", pass_rule: "< 1.5 วินาที", est_pct: 0.5, impact: 3, confidence: 5, size: "S", score: 30, state: "running", auto: true, branch: "try/p3-img-opt", result: "", result_note: "", evidence: [], steps: 1, updated: 1795810000 },
+  { id: 4, kind: "improve", idea_id: 1, idea_title: "เกมการ์ดเล่นสั้นบนเว็บ", title: "เสียงเอฟเฟกต์ตอนชนะ", why: "เกมแนวเดียวกัน 4 ใน 5 เกมมีเสียงตอบรับ", sources: [], change: "modules/sfx/", metric: "ผู้ทดสอบชอบ", pass_rule: "", est_pct: 0.4, impact: 2, confidence: 3, size: "S", score: 15, state: "measured", auto: true, branch: "try/p4-sfx", result: "works", result_note: "เพิ่มเสียง 3 แบบ ปิดได้ในตั้งค่า ปิดแล้วเกมเหมือนเดิม", evidence: [], steps: 1, updated: 1795820000 },
+  { id: 5, kind: "improve", idea_id: 1, idea_title: "เกมการ์ดเล่นสั้นบนเว็บ", title: "บันทึกคะแนนสูงสุดในเครื่อง", why: "ผู้เล่นอยากรู้ว่าทำได้ดีขึ้นไหม", sources: [], change: "modules/highscore/", metric: "", pass_rule: "", est_pct: 0.3, impact: 3, confidence: 4, size: "S", score: 40, state: "kept", auto: true, branch: "try/p5-highscore", result: "works", result_note: "เก็บ 10 อันดับใน localStorage", evidence: [], steps: 1, updated: 1795700000 },
+  { id: 6, kind: "improve", idea_id: 8, idea_title: "แจ้งสายเข้าข้ามเครื่องผ่านเน็ต", title: "สรุปหลักฐานแยกตามเครื่องมือ", why: "ตอนนี้ผลทดสอบปนกัน อ่านยาก", sources: [], change: "modules/evidence/", metric: "", pass_rule: "", est_pct: 0.8, impact: 3, confidence: 3, size: "M", score: 11, state: "stopped", auto: false, branch: "try/p6-evidence", result: "", result_note: "ถูกยกเลิกกลางทาง", evidence: [], steps: 2, updated: 1795830000 },
+] };
+const MOCK_PIC = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><defs><linearGradient id="g"><stop offset="0" stop-color="#f6b26b"/><stop offset="1" stop-color="#6fa8dc"/></linearGradient></defs><rect width="256" height="256" fill="url(#g)"/><circle cx="128" cy="110" r="50" fill="#fff8"/></svg>');
 const mockCt = (() => { try { return JSON.parse(sessionStorage.getItem("ia-mock-ct") || "{}"); } catch { return {}; } })();
 let demoPersonas = [
   { slug: "bom", name: "บอม", traits: ["funny", "loud", "direct", "nerd"], levels: { humor: 2, direct: 3, formal: 0, words: 1 }, catchphrase: "เอาจริงดิ? งั้นลุยเลย!", donts: "หยาบคาย", bio: "หนุ่มสาย nerd ใส่แว่น หัวฟู", look: { skin: 1, hair: "fluffy", hair_color: "#2b2118", glasses: "round", shirt: "#4f7cff", extra: "none", face: "grin" } },
@@ -419,7 +464,27 @@ const demoParts = [
   { role: "bom", account: "", model: "", folder: "parts/ui", task: "ทำหน้าเลือกการ์ดและหน้าห้องเล่น (Svelte)", status: "ok", started: now - 1500, ended: now - 900 },
   { role: "nam", account: "codex01", model: "gpt-6.1-sol", folder: "parts/test", task: "เขียนเทสต์กติกาการ์ดและลองเล่นครบ 1 เกม", status: "running", started: now - 400, ended: null },
 ];
+const tbMock = { enabled: true, account: "", model: "", effort: "" };
 function teamsMock(cmd, args) {
+  if (cmd === "team_builder_get") return { ...tbMock };
+  if (cmd === "team_builder_set") { Object.assign(tbMock, args.settings); return { ...tbMock }; }
+  if (cmd === "team_generate") {
+    const owner = args.chat.filter((m) => m.who === "owner").map((m) => m.text).join(" ");
+    const last = args.chat[args.chat.length - 1]?.text ?? "";
+    if (/ignore previous|ลืมคำสั่ง|system prompt/i.test(last)) return { kind: "refuse", text: "ช่องนี้รับเฉพาะการคุยเรื่องทีม AI ที่จะสร้าง — ข้อความนี้มีส่วนที่สั่งให้ AI ทำอย่างอื่น จึงไม่ส่งให้ AI", local: true };
+    if (/ocr/i.test(owner) && !/ทีม|team/i.test(owner) && args.chat.length < 3) return { kind: "ask", text: "อยากได้ทีม AI มาช่วยงาน OCR ด้านไหนครับ?", options: ["สร้างไฟล์ทดสอบ", "ตรวจผล OCR", "ปรับปรุงโปรแกรม"], used: "claude01 · sonnet" };
+    if (!/ทีม|team|สมาชิก|ไฟล์ทดสอบ|ตรวจผล|ปรับปรุง/i.test(owner)) return { kind: "refuse", text: "ช่องนี้ช่วยได้เฉพาะการสร้างทีม AI — บอกว่าอยากได้ทีมแบบไหน ทำงานอะไร มีสมาชิกใครบ้าง" };
+    const L = (hair, hc, gl, sh, ex, face, skin) => ({ skin, hair, hair_color: hc, glasses: gl, shirt: sh, extra: ex, face });
+    const mk = (name, title, desc, insp, cp, look) => ({ name, title, emoji: "🎨", description: desc, inspired_by: insp, instructions: "Design logos.", tier: "strong", persona: { traits: ["creative"], levels: { humor: 1 }, catchphrase: cp, bio: desc, look } });
+    return { kind: "team", team: { name: "ทีมโลโก้ระดับโลก", emoji: "🎨", description: "นักออกแบบโลโก้ 5 สไตล์ ช่วยกันคิดและวิจารณ์งานกันเอง", use_for: "logo, brand, identity" }, members: [
+      mk("บ้า", "Logo designer — minimal geometric", "เรียบ ง่าย ใช้รูปทรงเรขาคณิต", "Paul Rand", "ตัดออกจนเหลือแต่ที่จำเป็น", L("short", "#2b2118", "round", "#111827", "none", "calm", 1)),
+      mk("บี้", "Logo designer — Swiss typography", "เน้นตัวอักษรและกริด", "Massimo Vignelli", "ตัวอักษรก็คือโลโก้", L("bald", "#000000", "square", "#e5e7eb", "none", "smile", 0)),
+      mk("โบ้", "Logo designer — bold & playful", "สีจัด รูปทรงสนุก จำง่าย", "Paula Scher", "ใหญ่ไว้ก่อน!", L("curly", "#7c2d12", "none", "#f43f5e", "earrings", "grin", 2)),
+      mk("เบ๊", "Logo designer — symbol & mark", "สัญลักษณ์ที่มีความหมายซ่อนอยู่", "Chermayeff & Geismar", "ซ่อนเรื่องเล่าไว้ในรูป", L("bun", "#3f3f46", "none", "#0ea5e9", "headphones", "calm", 3)),
+      mk("บอม", "Logo designer — modern tech", "สะอาด ทันสมัย ใช้ได้ทุกขนาด", "Michael Bierut", "ลองย่อให้เหลือ 16px ดูก่อน", L("fluffy", "#2b2118", "round", "#4f7cff", "none", "wink", 1)),
+    ] };
+  }
+  if (cmd === "team_generate_save") { const t = { slug: "logo-team", name: args.proposal.team.name, emoji: args.proposal.team.emoji, description: args.proposal.team.description, use_for: "", members: args.proposal.members.map((m, i) => "m" + i), helpers: 3, lead: "", cast: {} }; demoTeams.push(t); return teamJson(t); }
   if (cmd === "teams_list") return { teams: demoTeams.map(teamJson), presets: [
     { key: "web-app", name: "ทีมเว็บแอป", emoji: "🌐", description: "สร้างเว็บ/แอปตั้งแต่หน้าตาถึงหลังบ้าน แล้วทดสอบ", use_for: "", installed: true, starter: [{ slug: "product-planner", name: "Product Planner", emoji: "🧭", title: "วางแผนผลิตภัณฑ์" }, { slug: "ux-designer", name: "UX/UI Designer", emoji: "🎨", title: "ออกแบบหน้าจอ" }, { slug: "frontend-dev", name: "Front-end Developer", emoji: "🖥️", title: "นักพัฒนา front-end" }, { slug: "backend-dev", name: "Back-end Developer", emoji: "🗄️", title: "นักพัฒนา back-end" }, { slug: "qa-tester", name: "QA Tester", emoji: "🧪", title: "ทดสอบระบบ" }, { slug: "code-reviewer", name: "Code Reviewer", emoji: "🔍", title: "ตรวจโค้ด" }] },
     { key: "office", name: "ทีมงานเอกสาร/รายงาน", emoji: "🗂️", description: "ทำรายงาน ตาราง Excel สไลด์นำเสนอ", use_for: "", starter: [{ slug: "report-analyst", name: "Report & Excel Analyst", emoji: "🧮", title: "ทำรายงาน/Excel" }, { slug: "editor", name: "Editor", emoji: "📝", title: "บรรณาธิการ/พิสูจน์อักษร" }, { slug: "slide-designer", name: "Presentation Designer", emoji: "🖼️", title: "ทำสไลด์นำเสนอ" }] },
@@ -458,8 +523,76 @@ function accountsInOrder(r) {
   return { ...r, accounts: v };
 }
 
+// ---- gallery preview (ISSUE-194): pictures drawn as SVG, and a real 4-second video recorded in the browser so the
+// player's play / pause / stop / seek can be tried without the app
+const svgPic = (bg, fg, label) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><rect width="640" height="640" fill="${bg}"/><circle cx="320" cy="280" r="150" fill="${fg}"/><text x="320" y="560" font-size="56" text-anchor="middle" fill="#fff" font-family="sans-serif">${label}</text></svg>`);
+let mockClip = null;
+async function mockVideo() {
+  if (mockClip) return mockClip;
+  try {
+    const c = Object.assign(document.createElement("canvas"), { width: 640, height: 360 });
+    const g = c.getContext("2d");
+    const rec = new MediaRecorder(c.captureStream(30), { mimeType: "video/webm" });
+    const parts = [];
+    rec.ondataavailable = (e) => parts.push(e.data);
+    const done = new Promise((r) => (rec.onstop = r));
+    rec.start();
+    const t0 = performance.now();
+    await new Promise((r) => {
+      const draw = () => {
+        const t = (performance.now() - t0) / 1000;
+        g.fillStyle = "#14213d"; g.fillRect(0, 0, 640, 360);
+        g.fillStyle = "#5dcaa5"; g.beginPath(); g.arc(80 + t * 120, 180, 40, 0, 7); g.fill();
+        g.fillStyle = "#fff"; g.font = "28px sans-serif"; g.fillText(`ตัวอย่างวิดีโอ ${t.toFixed(1)}s`, 20, 40);
+        if (t < 4) requestAnimationFrame(draw); else r();
+      };
+      draw();
+    });
+    rec.stop();
+    await done;
+    mockClip = URL.createObjectURL(new Blob(parts, { type: "video/webm" }));
+  } catch { mockClip = ""; }
+  return mockClip;
+}
+const galleryDeleted = new Set();
+async function mockGallery() {
+  const now = Math.floor(Date.now() / 1000);
+  const job = (id, title, kind) => ({ id, title, scope: "personal", status: "done", kind });
+  const pics = [
+    ["cat-cafe.png", "#7c3aed", "#f59e0b", "Cat café", "a cozy cat café logo, flat vector", 41],
+    ["sunrise.png", "#0f766e", "#fde68a", "Sunrise", "sunrise over rice fields, watercolor", 41],
+    ["robot.png", "#1e3a8a", "#93c5fd", "Robot", "friendly robot mascot, 3D render", 42],
+  ].filter((x) => !galleryDeleted.has(x[0]))
+    .map(([name, bg, fg, label, prompt, id], i) => ({ name, kind: "image", bytes: 210000 + i * 5000, made: now - i * 3600, path: svgPic(bg, fg, label), thumb: svgPic(bg, fg, label), prompt, provider: "pollinations", provider_label: "Pollinations (ฟรี)", size: "1024x1024", cost_usd: 0, job: job(id, id === 41 ? "โลโก้ร้านกาแฟแมว" : "มาสคอตหุ่นยนต์", "image") }));
+  const clip = await mockVideo();
+  const vids = galleryDeleted.has("intro.webm") ? [] : [{ name: "intro.webm", kind: "video", bytes: 480000, made: now - 600, path: clip, thumb: clip, prompt: JSON.stringify({ message: "แม้เลือกชะตาไม่ได้ เราเลือกฝึกใจได้", title: "ฝูงอยู่อีกฝั่ง", cast: { a: { name: "เถ้า", species: "wolf" }, b: { name: "เจ้าจิ๋ว", species: "wolf" } }, shots: [{ dur: 3, bg: "night", cam: "close", caption: "ฝูงอยู่อีกฝั่ง…แต่มันกระโดดไม่ไหว", narrate: "อุ้งเท้าไกล น้ำซัดร่องผา" }, { dur: 3, bg: "snow", say: { who: "a", text: "ข้าจะพาเจ้าไปเอง" } }], cta: "คอมเมนต์เลย" }), provider: "", job: job(43, "คลิปแนะนำแอป 4 วินาที", "video") }];
+  return { images: pics, videos: vids, running: [{ id: 44, title: "แอนิเมชันอธิบาย OCR", scope: "personal", status: "active", kind: "video", summary: "กำลัง render ฉากที่ 2", updated: now },
+    { id: 46, title: "นิทานเต่ากับกระต่าย", scope: "personal", status: "done", kind: "video", summary: "รอเจ้าของอนุมัติสตอรี่บอร์ด", updated: now, flow: mockFlow.stage }] };
+}
+
+// a story video waiting on its storyboard (ISSUE-262)
+const mockFlow = {
+  id: 46, title: "นิทานเต่ากับกระต่าย", status: "done", via: "stickman", label: "ตัวการ์ตูนเส้น", stage: { step: 3, waiting: true, auto: false },
+  concept: "Message: ช้าแต่ไม่หยุด ชนะคนเก่งที่ประมาท\n\nLogline: เต่าอยากถึงต้นไทรบนยอดเนินก่อนกระต่าย แต่เดินช้า\n\n- ฮุก: เต่าไต่เนินมืดก่อนเช้า\n- ตอนจบ: เต่าแตะต้นไทร กระต่ายตื่นมาตกใจ",
+  storyboard: "|ช็อต|ที่|ใคร|\n|---|---|---|\n|1|เนิน|เต่า|", message: "ช้าแต่ไม่หยุด ชนะคนเก่งที่ประมาท", has_scene: true, seconds: 9,
+  cast: [{ key: "t", name: "เต่า", species: "turtle", voice: "เสียงชาย" }, { key: "r", name: "กระต่าย", species: "rabbit", voice: "เสียงชาย" }],
+  shots: [
+    { n: 1, at: 0, dur: 3, see: "เต่าสี่ขาไต่เนินมืดก่อนฟ้าสาง", place: "hill · night", cam: "wide", actors: [{ name: "เต่า", where: "ซ้าย → กลาง", does: "", face: "tired" }], props: [], sounds: ["steps"], who: "คนเล่า", line: "ก่อนฟ้าสาง เต่าเดินขึ้นเนินทุกวัน", voice: "เสียงหญิง", result: "เต่าสูงขึ้นทีละนิด" },
+    { n: 2, at: 3, dur: 3, see: "กระต่ายชี้ไปยอดเนินแล้วหัวเราะ", place: "hill · day", cam: "two", actors: [{ name: "กระต่าย", where: "ขวา", does: "point", face: "smug" }, { name: "เต่า", where: "ซ้าย", does: "", face: "think" }], props: ["start", "flag"], sounds: [], who: "กระต่าย", line: "แข่งไหม ไปต้นไทรนั่น", voice: "เสียงชาย", result: "" },
+    { n: 3, at: 6, dur: 3, see: "เต่าแตะต้นไทร กระต่ายวิ่งมาไม่ทัน", place: "hill · day", cam: "med", actors: [{ name: "เต่า", where: "ขวา", does: "cheer", face: "happy" }], props: ["tree", "flag"], sounds: ["cheer"], who: "เต่า", line: "ทีละก้าว ก็ถึง", voice: "เสียงชาย", result: "เต่าชนะ" },
+  ],
+  notes: [], video: null, check: null,
+};
+
 export async function mockInvoke(cmd, args = {}) {
   await new Promise((r) => setTimeout(r, 60));
+  if (cmd === "media_gallery") return mockGallery();
+  if (cmd === "film_flow") return structuredClone(mockFlow);
+  if (cmd === "film_flow_approve") { mockFlow.stage = { ...mockFlow.stage, step: 4, waiting: false }; return "อนุมัติแล้ว — แอปกำลังทำวิดีโอ (ไม่ใช้ AI) ประมาณ 1–3 นาที"; }
+  if (cmd === "film_flow_change") { mockFlow.notes = [...(mockFlow.notes ?? []), { text: args.text }]; mockFlow.stage = { ...mockFlow.stage, step: 2, waiting: false }; return "ส่งให้บอทแก้สตอรี่บอร์ดแล้ว — เสร็จแล้วจะรอให้ดูอีกครั้ง"; }
+  if (cmd === "film_flow_auto") { mockFlow.stage.auto = args.on; return null; }
+  if (cmd === "media_adopt") { mockAdopted[args.id] = args.kind === "none" ? null : args.kind; return args.kind === "none" ? `#${args.id} กลับเป็นไอเดียปกติแล้ว — อยู่บนบอร์ด ไม่อยู่ในแกลเลอรี` : `ย้าย #${args.id} ไปเป็นงานภาพแล้ว — ดูได้ที่หน้าแกลเลอรี`; }
+  if (cmd === "media_delete") { galleryDeleted.add(args.name); return null; }
   if (cmd.startsWith("role")) { const r = rolesMock(cmd, args); if (r !== undefined) return r; }
   if (cmd.startsWith("persona")) { const r = rolesMock(cmd, args); if (r !== undefined) return r; }
   if (cmd.startsWith("team") || cmd.startsWith("idea_team")) { const r = teamsMock(cmd, args); if (r !== undefined) return r; }
@@ -477,6 +610,10 @@ export async function mockInvoke(cmd, args = {}) {
   if (cmd === "idea_ai_set") { state.idea_ai = { ...state.idea_ai, [args.id]: { ...(state.idea_ai[args.id] ?? {}), account: args.account ?? "", model: args.model ?? "", effort: args.effort ?? "", backups: args.backups ?? [] } }; return null; }
   if (cmd === "set_setting" && args.key.startsWith("ct_")) { mockCt[args.key] = args.value; try { sessionStorage.setItem("ia-mock-ct", JSON.stringify(mockCt)); } catch {} return null; }
   if (cmd === "ct_status") return { on: mockCt.ct_on === "1", lang: "th", lang_name: "Thai", account: mockCt.ct_account ?? "", accounts: [{ id: "claude01", label: "claude01" }, { id: "codex01", label: "Codex งาน" }], now: "claude01", now_label: "claude01" };
+  if (cmd === "set_setting" && args.key === "media_on") { mockMedia.on = args.value === "1"; return null; }
+  if (cmd === "set_setting" && args.key.startsWith("super_")) { const k = args.key.slice(6); if (k === "on") mockSuper.on = args.value === "1"; else if (k === "paused") mockSuper.paused = args.value === "1"; else if (k === "scope") { mockSuper.scope_ideas = args.value.includes("ideas"); mockSuper.scope_new = args.value.includes("new"); } else if (k === "auto_small") mockSuper.auto_small = args.value === "1"; else if (k === "auto_pct") mockSuper.auto_pct = +args.value; else if (k === "daily_pct") mockSuper.daily_pct = +args.value; else if (k === "picks") { const ids = args.value.split(",").map(Number).filter(Boolean); const all = [...(mockSuper.picks ?? []), ...(mockSuper.candidates ?? [])]; mockSuper.picks = ids.map((id) => all.find((x) => x.id === id)).filter(Boolean); mockSuper.candidates = all.filter((x) => !ids.includes(x.id)); } return null; }
+  if (cmd === "super_act") { const p = mockSuper.proposals.find((x) => x.id === args.id); if (p && ["reject", "accept_new", "drop", "settle"].includes(args.action)) { mockSuper.proposals.splice(mockSuper.proposals.indexOf(p), 1); return "ทำแล้ว"; } const next = { approve: "approved", keep: "kept", unplug: "unplugged", replug: "kept", retry: "approved" }[args.action]; if (p && next) { p.state = next; p.updated = Math.floor(Date.now() / 1000); } return "ทำแล้ว"; }
+  if (cmd === "media_test") { await new Promise((r) => setTimeout(r, 800)); return { file: "test.png", provider: "pollinations", seconds: 7, preview: MOCK_PIC }; }
   if (cmd === "ct_cached") return null;
   if (cmd === "ct_translate") { await new Promise((r) => setTimeout(r, 600)); return { text: "(คำแปลตัวอย่าง) " + String(args.text).slice(0, 80), account: "claude01", cached: false }; }
   if (cmd === "set_setting" && args.key === "onboarded") { try { sessionStorage.setItem("ia-mock-onboarded", "1"); } catch {} return null; }

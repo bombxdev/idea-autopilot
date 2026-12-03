@@ -1,0 +1,45 @@
+[
+  {
+    "id": "hidden_truth",
+    "beats": [
+      "hook",
+      "goal",
+      "audience_assumption",
+      "fair_clue",
+      "escalation",
+      "reveal",
+      "payoff"
+    ]
+  },
+  {
+    "id": "physical_comedy",
+    "beats": [
+      "goal",
+      "attempt",
+      "failure",
+      "escalated_attempt",
+      "variation",
+      "payoff"
+    ]
+  },
+  {
+    "id": "emotional",
+    "beats": [
+      "need",
+      "obstacle",
+      "decision",
+      "consequence",
+      "resolution"
+    ]
+  },
+  {
+    "id": "educational",
+    "beats": [
+      "question",
+      "demonstration",
+      "contrast",
+      "explanation",
+      "takeaway"
+    ]
+  }
+]

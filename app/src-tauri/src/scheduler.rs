@@ -83,6 +83,7 @@ async fn tick(app: &AppHandle) -> anyhow::Result<()> {
 
     // which account does the work: the first one switched on whose own quota lets the bot run (accounts.rs);
     // with none configured, the single AI chosen in settings (providers.rs), as before
+    crate::quota_parts::mark(app);
     let accts = crate::accounts::usable(&st.db.lock());
     let owner_active = activity::user_active(&st.ws);
     let mut bot_used_today = bot_used_today;
@@ -181,6 +182,10 @@ async fn tick(app: &AppHandle) -> anyhow::Result<()> {
             (rt.snap.clone(), rt.paused, rt.turbo_until > ts, if account_shared { rt.reserve_per_hour } else { 0.0 }, rt.current.is_some(), std::mem::take(&mut rt.snap_pending))
         };
         let full = full_mode(&st);
+        let sel_id = st.rt.lock().account.as_ref().map(|a| a.id.clone());
+        let reserve_fixed = sel_id.as_deref().and_then(|id| fixed_reserve_left(&st, id, snap.as_ref()));
+        // the app sending work on this account (a bot stage, a chat, a picture) is the bot's use (ISSUE-193)
+        let app_busy = has_current || sel_id.as_deref().is_some_and(|id| crate::quota_parts::busy_since(id, ts - 120));
         // recalc with NO lock held
         let inp = Inputs {
             now,
@@ -190,6 +195,7 @@ async fn tick(app: &AppHandle) -> anyhow::Result<()> {
             turbo,
             full,
             reserve_per_hour,
+            reserve_fixed,
             bot_used_today,
             cal: &cal,
         };
@@ -206,7 +212,7 @@ async fn tick(app: &AppHandle) -> anyhow::Result<()> {
         if snap_pending {
             if let Some(s) = &snap {
                 let code = if has_current { "running" } else { d.code.as_str() };
-                let _ = db::insert_snapshot_code(&st.db.lock(), s, has_current, user_active, Some(code));
+                let _ = db::insert_snapshot_code(&st.db.lock(), s, app_busy, user_active, Some(code));
             }
         }
         // store results under a brief rt lock
@@ -286,10 +292,15 @@ async fn tick(app: &AppHandle) -> anyhow::Result<()> {
         if no_ai && pick.is_some() {
             st.push_log("⏸ ยังไม่ได้เชื่อม AI — ไปที่ ตั้งค่า → บัญชี AI ก่อน แล้วบอทจะเริ่มทำเอง".to_string());
         }
+        let picked = pick.is_some();
         if let Some((idea, forced, power)) = pick.filter(|_| !no_ai) {
             if let Some(stage) = idea.current_stage() {
                 launch(app.clone(), idea, stage, forced, power)?;
             }
+        }
+        // Super Autopilot (ISSUE-186): only with leftover quota — nothing of the owner's is waiting and work is allowed
+        if !picked && !no_ai && decision.allow && !cooldown {
+            crate::super_auto::tick(app);
         }
     }
 
@@ -384,9 +395,11 @@ async fn refresh_account(st: &AppState, a: &crate::accounts::Account, now: chron
         }
     }
     let mut log_it = false;
+    let mut since_last = ts - FETCH_EVERY;
     {
         let mut rt = st.rt.lock();
         let last = rt.acct_fetch.get(&a.id).copied().unwrap_or(0);
+        since_last = since_last.min(last.max(ts - 2 * FETCH_EVERY));
         rt.acct_fetch.insert(a.id.clone(), ts);
         match note {
             Some(n) => rt.acct_notes.insert(a.id.clone(), n),
@@ -398,8 +411,22 @@ async fn refresh_account(st: &AppState, a: &crate::accounts::Account, now: chron
         }
     }
     if let (true, Some(s)) = (log_it, snap) {
-        db::insert_account_usage(&st.db.lock(), &a.id, &s);
+        db::insert_account_usage(&st.db.lock(), &a.id, &s, crate::quota_parts::busy_since(&a.id, since_last - 30));
     }
+}
+
+/// What is left this week of the reserve the owner set for this account (`account_reserve`, ISSUE-193): their own
+/// use this week counts against it. None = no fixed reserve (the learned rule).
+fn fixed_reserve_left(st: &AppState, account: &str, snap: Option<&usage::Snapshot>) -> Option<f64> {
+    let pct = *crate::quota_parts::reserves(&st.db.lock()).get(account)?;
+    let since = snap.and_then(|s| s.week_reset).map(|r| r - 7 * 24 * 3600).unwrap_or(db::now() - 7 * 24 * 3600);
+    let (user, _) = crate::quota_parts::split_since(&st.db.lock(), account, since);
+    Some((pct - user).max(0.0))
+}
+
+/// Does this account read a real quota (not the app's own hours meter)?
+pub fn reads_real_quota(a: &crate::accounts::Account) -> bool {
+    account_real(a)
 }
 
 /// The first account the governor lets work right now; when none can, the first one (so the reason shows).
@@ -415,6 +442,8 @@ fn select_account(st: &AppState, accts: &[crate::accounts::Account], now: chrono
     for a in accts {
         let snap = st.rt.lock().acct_snaps.get(&a.id).cloned();
         let shared = a.shared_with_owner();
+        // the owner also uses it outside the app (their own sign-in, or set so): keep room for them (ISSUE-193)
+        let mine = crate::quota_parts::uses_myself(&st.db.lock(), a);
         // what the bot used today *on this account*: the machine's own Claude login keeps the owner/bot split it always
         // had; every other account is measured on its own history. It used to be the Claude login's figure for all of
         // them, so a Codex account at 2 % of its week was held as "used up for today" (ISSUE-102).
@@ -422,11 +451,12 @@ fn select_account(st: &AppState, accts: &[crate::accounts::Account], now: chrono
         let d = governor::decide(&Inputs {
             now,
             snap: snap.as_ref(),
-            user_active: shared && owner_active,
+            user_active: mine && owner_active,
             paused,
             turbo,
             full,
-            reserve_per_hour: if shared { reserve } else { 0.0 },
+            reserve_per_hour: if mine { reserve } else { 0.0 },
+            reserve_fixed: fixed_reserve_left(st, &a.id, snap.as_ref()),
             bot_used_today,
             cal,
         });
@@ -584,6 +614,12 @@ pub fn add_idea(st: &AppState, text: &str) -> anyhow::Result<i64> {
 
 /// Same, filed under a set: "work" or "personal" (None = the owner's last choice).
 pub fn add_idea_in(st: &AppState, text: &str, scope: Option<&str>) -> anyhow::Result<i64> {
+    add_job(st, text, scope, "ideas")
+}
+
+/// A new job in its own area of the workspace: "ideas", or "images" / "videos" for a picture or video job
+/// (ISSUE-194) — its folder is made there from the start.
+pub fn add_job(st: &AppState, text: &str, scope: Option<&str>, area: &str) -> anyhow::Result<i64> {
     let mut t = text.trim();
     let mut priority = 0;
     let mut research_only = false;
@@ -604,7 +640,7 @@ pub fn add_idea_in(st: &AppState, text: &str, scope: Option<&str>) -> anyhow::Re
     let c = st.db.lock();
     let next_id: i64 = c.query_row("SELECT COALESCE(MAX(id),0)+1 FROM ideas", [], |r| r.get(0))?;
     let slug = workspace::make_slug(next_id, &title);
-    workspace::create_idea_folder(&st.ws, &slug, &title, t)?;
+    workspace::create_idea_folder_in(&st.ws, &slug, area, &title, t)?;
     let id = db::insert_idea(&c, &slug, &title, t, priority, research_only)?;
     let scope = db::norm_scope(&scope.map(String::from).or_else(|| db::get_setting(&c, "scope_default")).unwrap_or_default());
     if scope == "work" {
@@ -688,7 +724,10 @@ fn launch(app: AppHandle, idea: Idea, stage: String, forced: bool, power: bool) 
     };
     let _ = std::fs::remove_file(dir.join("STATUS.json"));
     let lang = idea_lang(&st, &idea);
-    let prompt = prompts::build_prompt(&idea, &stage, &others, &lang);
+    // a picture or short video made with code: a short brief, no skills or tools offered (media.rs, ISSUE-191)
+    let lean = if stage == "build" && idea_cfg.as_ref().map(|c| c.team.is_empty()).unwrap_or(true) { crate::media::lean_prompt(&st, &idea) } else { None };
+    let lean_run = lean.is_some();
+    let prompt = lean.unwrap_or_else(|| prompts::build_prompt(&idea, &stage, &others, &lang));
     // the agent that runs it: statistics, probes and quota below are all this agent's / account's own
     let provider = account.as_ref().map(|a| a.kind.clone()).unwrap_or_else(|| crate::providers::chosen(&st.db.lock()));
     // surplus / scarcity are judged on the quota of the account that really runs it, not the main one
@@ -723,6 +762,10 @@ fn launch(app: AppHandle, idea: Idea, stage: String, forced: bool, power: bool) 
     } else {
         crate::router::choose(&stage, &routed, &decision, forced_m.as_deref(), learned)
     };
+    if lean_run {
+        choice.tools = "Bash,Read,Write,Edit,Glob,Grep".into();
+        choice.reason.push_str(" · งานสร้างสื่อแบบสั้น");
+    }
     if let Some(e) = forced_effort(&st, &stage, idea.id, account.as_ref(), power) {
         choice.effort = e;
         choice.reason.push_str(" · ตั้ง effort ไว้เอง");
@@ -786,9 +829,9 @@ fn launch(app: AppHandle, idea: Idea, stage: String, forced: bool, power: bool) 
     let mut offered_slugs: Vec<String> = vec![];
     {
         let c = st.db.lock();
-        let mut offers = crate::skills::select(&c);
+        let mut offers = if lean_run { vec![] } else { crate::skills::select(&c) };
         // skills the owner named when adding the idea come first and are always offered
-        if let Some(cfg) = &idea_cfg {
+        if let Some(cfg) = idea_cfg.as_ref().filter(|_| !lean_run) {
             let mut pinned = crate::skills::pinned_offers(&c, &cfg.skills);
             offers.retain(|o| !pinned.iter().any(|p| p.slug == o.slug));
             pinned.extend(offers);
@@ -824,6 +867,7 @@ fn launch(app: AppHandle, idea: Idea, stage: String, forced: bool, power: bool) 
             provider: crate::providers::label(&provider),
             model: crate::modelname::label(&provider, None, if model_name.is_empty() { &choice.model } else { &model_name }),
             account: account.as_ref().map(|a| if a.label.trim().is_empty() { a.id.clone() } else { a.label.clone() }).unwrap_or_default(),
+            account_id: account.as_ref().map(|a| a.id.clone()).unwrap_or_default(),
         });
         rt.cancel = Some(cancel.clone());
         rt.live_log.clear();
@@ -898,10 +942,14 @@ fn launch(app: AppHandle, idea: Idea, stage: String, forced: bool, power: bool) 
                         }
                     }
                     // tools (MCP) that a skill offered to this run needs (mcp.rs) — only those, they cost tokens every turn
-                    let extra: Vec<(String, serde_json::Value)> = if team_others { crate::team::team_server(idea.id, &lead_account).into_iter().collect() } else { vec![] };
+                    let mut extra: Vec<(String, serde_json::Value)> = if team_others { crate::team::team_server(idea.id, &lead_account).into_iter().collect() } else { vec![] };
+                    extra.extend(crate::media::mcp_entry(&st, idea.id)); // generate_image (ISSUE-183)
                     // + the tools picked for this idea with "/" (ISSUE-171), and TOOLS.md says how to use each
                     let picked = crate::mcp::idea_tools(&st.db.lock(), idea.id);
-                    let tools = crate::mcp::for_idea(&st.root, &picked, &offered_slugs);
+                    let tools = if lean_run { vec![] } else { crate::mcp::for_idea(&st.root, &picked, &offered_slugs) };
+                    if lean_run {
+                        extra.clear();
+                    }
                     crate::mcp::write_tools_md(&workspace::idea_dir(&st.ws, &idea.slug), &tools);
                     if let Some(p) = crate::mcp::config_for(&st.root, &tools, &format!("idea{}", idea.id), &extra) {
                         let mut names: Vec<String> = tools.iter().map(|s| s.id.clone()).collect();
@@ -1305,7 +1353,8 @@ pub fn move_folder(st: &AppState, idea: &mut Idea, new: &str) -> anyhow::Result<
         return Ok(()); // a chat session works inside it now
     }
     let new = new.to_string();
-    let (from, to) = (workspace::idea_dir(&st.ws, &idea.slug), workspace::idea_dir(&st.ws, &new));
+    let (from, to) = (workspace::idea_dir(&st.ws, &idea.slug), workspace::renamed_dir(&st.ws, &idea.slug, &new));
+    let area = workspace::area_of(&st.ws, &idea.slug);
     if to.exists() {
         anyhow::bail!("{} มีอยู่แล้ว", to.display());
     }
@@ -1313,7 +1362,7 @@ pub fn move_folder(st: &AppState, idea: &mut Idea, new: &str) -> anyhow::Result<
     let k = st.ws.join("knowledge");
     let _ = std::fs::rename(k.join(format!("{}.md", idea.slug)), k.join(format!("{new}.md")));
     if let Some(sd) = crate::sync::sync_dir(st) {
-        let w = sd.join("workspace").join("ideas");
+        let w = sd.join("workspace").join(area);
         let _ = std::fs::rename(w.join(&idea.slug), w.join(&new));
     }
     db::set_slug(&st.db.lock(), idea.id, &new)?;
@@ -1369,7 +1418,7 @@ pub fn edit_idea(st: &AppState, id: i64, text: &str) -> anyhow::Result<()> {
         idea.fail_count = 0;
         // folder name follows the new text again (the AI gives it an English name when it re-reads it)
         let new_slug = workspace::make_slug(id, &title);
-        let (from, to) = (workspace::idea_dir(&st.ws, &old_slug), workspace::idea_dir(&st.ws, &new_slug));
+        let (from, to) = (workspace::idea_dir(&st.ws, &old_slug), workspace::renamed_dir(&st.ws, &old_slug, &new_slug));
         if new_slug != old_slug && from.is_dir() && !to.exists() {
             std::fs::rename(&from, &to)?;
             let k = st.ws.join("knowledge");
@@ -1405,6 +1454,7 @@ pub fn steer(st: &AppState, id: i64, directive: &str) -> anyhow::Result<()> {
         idea.status = "active".into();
     }
     db::save_idea(&c, &idea)?;
+    db::bump(&c, id); // after the save: it writes the old order back
     db::log_event(&c, "steer", Some(id), &format!("สั่งงาน: {directive}"));
     drop(c);
     st.wake.notify_one();
@@ -1418,10 +1468,14 @@ pub fn state_json(st: &AppState) -> serde_json::Value {
     let seen_version = db::get_setting(&st.db.lock(), "seen_version");
     let shelf = crate::pausing::get(&st.db.lock());
     let full = full_mode(st);
+    let (super_new, super_results) = { let c = st.db.lock(); if crate::super_auto::on(&c) { crate::super_auto::waiting(&c) } else { (0, 0) } };
     let (power_mode, power_ideas, agents, idea_ai, usable, limits) = {
         let c = st.db.lock();
         (crate::power::mode(&c), crate::power::ideas(&c), crate::agents::list(&c), crate::idea_ai::all_json(&c), crate::accounts::usable(&c), crate::limits::all_json(&c, db::now()))
     };
+    // every account's quota in four plain parts, and the same as lines for ia / Telegram (ISSUE-193)
+    let quota = crate::quota_parts::all(st);
+    let quota_lines: Vec<String> = crate::quota_parts::overall(&quota).into_iter().chain(quota.iter().map(crate::quota_parts::line)).collect();
     // accounts that cannot connect now, with the cause and what to do: every screen can warn and offer the fix (ISSUE-099)
     let problems: Vec<serde_json::Value> = usable
         .iter()
@@ -1448,6 +1502,9 @@ pub fn state_json(st: &AppState) -> serde_json::Value {
         "shelf": shelf,
         "turbo_until": rt.turbo_until,
         "full_mode": full,
+        "super_waiting": { "new": super_new, "results": super_results },
+        "quota": quota,
+        "quota_lines": quota_lines,
         "user_active": rt.user_active,
         "reserve_per_hour": rt.reserve_per_hour,
         "reserve_learned": rt.reserve_learned,

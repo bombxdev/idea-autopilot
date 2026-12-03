@@ -24,6 +24,7 @@
   const rank = (i) => (i.pinned ? 0 : working(i.id) ? 1 : i.status === "active" ? 2 : i.status === "ready" ? 3 : i.status === "inbox" ? 4 : 5);
   const choices = $derived(
     store.ideas
+      // picture / video jobs too: a window shows their files and chat bigger than the drawer (ISSUE-242)
       .filter((i) => !ws.ids.includes(i.id) && i.status !== "deleted" && i.status !== "archived")
       .filter((i) => !q.trim() || `#${i.id} ${i.title}`.toLowerCase().includes(q.trim().toLowerCase()))
       .sort((a, b) => rank(a) - rank(b) || b.id - a.id),
@@ -65,7 +66,7 @@
           <div class="plist">
             {#each choices.slice(0, 40) as i (i.id)}
               <button class="pick" onclick={() => add(i.id)}>
-                <span class="dot" class:run={working(i.id)}></span><span class="tid">#{i.id}</span><span class="tt">{i.title}</span>
+                <span class="dot" class:run={working(i.id)}></span><span class="tid">#{i.id}</span>{#if i.media_kind}<Icon name={i.media_kind === "video" ? "film" : "image"} />{/if}<span class="tt">{i.title}</span>
                 <span class="chip small">{STATUS[i.status]?.label ?? i.status}</span>
               </button>
             {:else}<div class="faint small pad">ไม่มีไอเดียอื่นแล้ว</div>{/each}
@@ -96,7 +97,7 @@
       <div class="starter">
         {#each choices.slice(0, 8) as i (i.id)}
           <button class="pick card" onclick={() => add(i.id)}>
-            <span class="dot" class:run={working(i.id)}></span><span class="tid">#{i.id}</span><span class="tt">{i.title}</span>
+            <span class="dot" class:run={working(i.id)}></span><span class="tid">#{i.id}</span>{#if i.media_kind}<Icon name={i.media_kind === "video" ? "film" : "image"} />{/if}<span class="tt">{i.title}</span>
             <span class="faint small">{progress(i)}%</span>
           </button>
         {/each}

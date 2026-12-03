@@ -1,0 +1,50 @@
+[
+  {
+    "id": "R021",
+    "category": "camera",
+    "name": "Shot selection",
+    "condition": "new setting or detail",
+    "action": "use wide for orientation, closer framing for meaningful details",
+    "positive_example": "wide then insert of clue",
+    "negative_example": "random zoom hides action",
+    "acceptance": "shot has narrative purpose",
+    "source_ids": [
+      "S02"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R022",
+    "category": "camera",
+    "name": "Dialogue coverage",
+    "condition": "two speakers",
+    "action": "maintain screen direction and eyeline; motivate axis crossing",
+    "positive_example": "consistent shot reverse shot",
+    "negative_example": "unmotivated left-right flip",
+    "acceptance": "axis consistency checked",
+    "source_ids": [
+      "S02"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  },
+  {
+    "id": "R023",
+    "category": "camera",
+    "name": "Camera movement",
+    "condition": "subject or emphasis changes",
+    "action": "move for story reason; avoid constant motion",
+    "positive_example": "push in on recognition",
+    "negative_example": "continuous zoom on idle scene",
+    "acceptance": "motion purpose declared",
+    "source_ids": [
+      "S02"
+    ],
+    "evidence_type": "proposed_engine_adaptation",
+    "priority": "recommended",
+    "exception": "Override only with explicit narrative intent and no hard constraint violation"
+  }
+]

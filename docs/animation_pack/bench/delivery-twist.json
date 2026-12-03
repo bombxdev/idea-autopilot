@@ -1,0 +1,13 @@
+{"message":"ของที่น่ากลัวที่สุดอาจเป็นของที่เราต้องการที่สุด","title":"กล่องนี้ขยับได้!","pattern":"hidden_truth",
+ "goal":"ต้นต้องส่งกล่องให้ถึงมือลูกค้าก่อนเที่ยง","obstacle":"กล่องสั่นและมีเสียงแปลกๆ จนต้นกลัว",
+ "twist":{"belief":"ในกล่องมีสัตว์ประหลาด","truth":"ในกล่องเป็นพัดลมจิ๋วที่ลูกค้าสั่ง","clue":[2],"reveal":5},
+ "lead":"a","activity":"ต้นแบกกล่องที่สั่นไปส่งลูกค้าในวันร้อนจัด",
+ "cast":{"a":{"name":"ต้น","color":"orange","cap":true,"voice":"male"},"b":{"name":"ป้าแดง","color":"red","hair":"bun","voice":"female"}},
+ "shots":[
+  {"beat":"hook","see":"กล่องบนพื้นถนนสั่นไปมา ต้นยืนจ้อง","action":"ต้นถอยหลังหนึ่งก้าว","result":"ต้นเริ่มกลัวกล่อง","bg":"street","actors":[{"id":"a","x":0.3,"pose":"shock","face":"scared"}],"props":[{"icon":"box","x":0.62}],"fx":"shake","narrate":"กล่องใบนี้ขยับเองได้"},
+  {"beat":"fair_clue","see":"รูเล็กๆ ข้างกล่องมีลมพัดเศษกระดาษปลิว","action":"ต้นก้มดูรูข้างกล่อง","result":"ต้นเห็นลมออกมาจากรู","bg":"street","actors":[{"id":"a","x":0.35,"pose":"think","face":"think"}],"props":[{"icon":"box","x":0.6}],"narrate":"มีรูเล็กๆ และมีลมเป่าออกมา"},
+  {"beat":"goal","see":"ต้นแบกกล่องเดินไปตามถนนกลางแดด","action":"ต้นเดินเร็วไปบ้านลูกค้า","result":"ต้นเหงื่อท่วม","bg":"park","actors":[{"id":"a","x":0.15,"to":0.8,"body":"tired"}],"props":[{"icon":"box","hold":"a"}],"say":{"who":"a","text":"ต้องถึงก่อนเที่ยง ร้อนจนจะละลายแล้ว"}},
+  {"beat":"escalation","see":"กล่องสั่นแรงจนต้นสะดุ้งกระโดด","action":"ต้นกระโดดหนีกล่อง","result":"ต้นยิ่งกลัว","bg":"room","actors":[{"id":"a","x":0.3,"pose":"jump","face":"scared","then":{"on":"สั่น","face":"shock"}}],"props":[{"icon":"box","x":0.65}],"fx_on":"สั่น","narrate":"ทันทีที่วางลง กล่องก็สั่นอีก"},
+  {"beat":"reveal","see":"ป้าแดงเปิดกล่อง พัดลมจิ๋วหมุนอยู่ข้างใน","action":"ป้าแดงเปิดกล่อง","result":"ความกลัวกลายเป็นความโล่ง","bg":"room","actors":[{"id":"a","x":0.3,"face":"shock"},{"id":"b","x":0.7,"pose":"point","face":"happy"}],"props":[{"icon":"box","x":0.5,"then":{"on":"พัดลม","state":"open"}}],"say":{"who":"b","text":"พัดลมของป้าเอง ลืมปิดสวิตช์ไว้"}},
+  {"beat":"payoff","see":"ต้นนั่งหน้าพัดลม ผมปลิว ยิ้มกว้าง","action":"ต้นนั่งตากลมพัดลม","result":"ต้นเย็นสบาย","bg":"room","actors":[{"id":"a","x":0.4,"pose":"sit","face":"happy","body":"tired","then":{"on":"เย็น","body":"proud"}}],"props":[{"icon":"box","x":0.62}],"narrate":"วันนั้น ของที่ต้นกลัวที่สุด ทำให้ต้นเย็นที่สุด"}
+ ]}

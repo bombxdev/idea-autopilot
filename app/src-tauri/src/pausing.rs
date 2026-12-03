@@ -23,6 +23,10 @@ pub struct Saved {
     pub working: bool,
     #[serde(default)]
     pub ai: ChatAi,
+    /// a one-message AI (Mistral Vibe, Gemini, OpenCode, Codex): its turn died with the app, so carrying on sends the
+    /// owner's last message again with a note, instead of reopening a conversation (ISSUE-250)
+    #[serde(default)]
+    pub agent: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -37,6 +41,9 @@ pub struct Shelf {
     /// the bot was already paused before (carrying on leaves it paused)
     #[serde(default)]
     pub was_paused: bool,
+    /// how the app ended last time, when it was not the owner's own pause ("โปรแกรมปิดไปเองเมื่อ …")
+    #[serde(default)]
+    pub why: String,
 }
 
 /// what to carry on with (shown with a "carry on" button until used or dismissed)
@@ -48,33 +55,43 @@ pub static EXITING: AtomicBool = AtomicBool::new(false);
 static LAST: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
 
 /// The message to an AI whose conversation is reopened after the PC was off.
+/// To a one-message AI whose turn was cut off by the app closing (its process ended with the app).
+pub fn agent_carry_on(prompt: &str) -> String {
+    format!(
+        "The app closed while you were working on my last message (an update restart, a frozen PC or a crash), so you stopped part-way. First check what you had already finished (the files, PROGRESS.md, logs/agent-chat.md), then carry on with that message — redo the last step if it did not finish. Do not start over.\n\nMy last message was:\n{}",
+        prompt.trim()
+    )
+}
+
 pub const CARRY_ON: &str = "The PC was switched off while you were working (the owner paused everything to shut it down). This is the same conversation, reopened. First check what you had already finished (the files, PROGRESS.md, your last step), then carry on with the task you were doing — redo the last step if it did not finish. Do not start over.";
 
 fn now_open(app: &AppHandle) -> Shelf {
     let st = app.state::<AppState>();
     let (list, run) = {
         let rt = st.rt.lock();
-        let list: Vec<(i64, bool)> = rt
+        // Claude Code conversations reopen as they were; the other AIs answer one message at a time, so only one that
+        // was in the middle of a message has anything to carry on (it used to be left out: its work just vanished)
+        let list: Vec<(i64, bool, bool)> = rt
             .sessions
             .values()
-            // only Claude Code conversations can be reopened; the other AIs answer one message at a time
-            .filter(|s| crate::remote::is_claude_sid(&s.sid))
-            .map(|s| (s.idea_id, s.status == "working" || s.status == "starting"))
+            .map(|s| (s.idea_id, s.status == "working" || s.status == "starting", !crate::remote::is_claude_sid(&s.sid)))
+            .filter(|(_, working, agent)| !agent || *working)
             .collect();
         (list, rt.current.as_ref().map(|c| (c.idea_id, c.title.clone(), c.stage.clone())))
     };
     let mut sessions: Vec<Saved> = list
         .into_iter()
-        .map(|(id, working)| Saved {
+        .map(|(id, working, agent)| Saved {
             id,
             title: db::get_idea(&st.db.lock(), id).map(|i| i.title).unwrap_or_default(),
             working,
             ai: crate::remote::open_ai(id),
+            agent,
         })
         .collect();
     sessions.sort_by_key(|s| s.id);
     let was_paused = st.rt.lock().paused;
-    Shelf { ts: db::now(), by_owner: false, sessions, run, was_paused }
+    Shelf { ts: db::now(), by_owner: false, sessions, run, was_paused, why: String::new() }
 }
 
 pub fn get(c: &Connection) -> Option<Shelf> {
@@ -101,15 +118,34 @@ pub fn keep(app: &AppHandle) {
     put(&st.db.lock(), LIVE, (!s.sessions.is_empty()).then_some(&s));
 }
 
-/// At start-up: chats left open by a PC that went off become a "carry on" offer.
-pub fn on_start(c: &Connection) {
+/// At start-up: chats whose AI was **in the middle of something** when the PC went off become a "carry on" offer.
+/// A chat that was only open lost nothing (its conversation is kept and reopens when the owner opens it), so it is
+/// not offered: every app restart (an update, a deploy) used to bring back the same idle chats (ISSUE-188).
+pub fn on_start(c: &Connection, why: Option<&str>) {
     let left: Option<Shelf> = db::get_setting(c, LIVE).and_then(|v| serde_json::from_str(&v).ok());
     put(c, LIVE, None);
-    if get(c).is_some() {
-        return; // the owner's own pause wins
+    let (ts, cut): (i64, Vec<Saved>) = left.map(|s| (s.ts, s.sessions.into_iter().filter(|x| x.working).collect())).unwrap_or_default();
+    if let Some(mut old) = get(c) {
+        // an old offer of idle chats only (from before this rule) is cleared; the owner's own pause stays
+        if !old.by_owner && !old.sessions.iter().any(|x| x.working) {
+            put(c, KEY, None);
+        } else {
+            // an offer is still waiting: what this restart cut off joins it (it used to be dropped, ISSUE-250)
+            for w in cut {
+                match old.sessions.iter_mut().find(|x| x.id == w.id) {
+                    Some(x) => *x = w,
+                    None => old.sessions.push(w),
+                }
+            }
+            if let (false, Some(w)) = (old.by_owner, why) {
+                old.why = w.to_string();
+            }
+            put(c, KEY, Some(&old));
+            return;
+        }
     }
-    if let Some(s) = left.filter(|s| !s.sessions.is_empty()) {
-        put(c, KEY, Some(&s));
+    if !cut.is_empty() {
+        put(c, KEY, Some(&Shelf { ts, sessions: cut, why: why.unwrap_or_default().to_string(), ..Default::default() }));
     }
 }
 
@@ -166,7 +202,14 @@ pub fn resume_all(app: &AppHandle) -> Result<usize, String> {
     let mut n = 0;
     let mut errs = Vec::new();
     for x in &s.sessions {
-        let r = if x.working { crate::remote::tell(app, x.id, CARRY_ON, &x.ai) } else { crate::remote::start_with(app, x.id, &x.ai) };
+        let r = if x.working && x.agent {
+            let prompt = crate::rounds::last_prompt(&st.db.lock(), x.id);
+            crate::remote::tell(app, x.id, &agent_carry_on(&prompt), &x.ai)
+        } else if x.working {
+            crate::remote::tell(app, x.id, CARRY_ON, &x.ai)
+        } else {
+            crate::remote::start_with(app, x.id, &x.ai)
+        };
         match r {
             Ok(()) => n += 1,
             Err(e) => errs.push(format!("#{}: {e}", x.id)),
@@ -199,12 +242,12 @@ mod tests {
         let path = std::env::temp_dir().join(format!("ia-shelf-{}-{}.db", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let c = db::open(&path).unwrap();
         // nothing was open: nothing to offer
-        on_start(&c);
+        on_start(&c, None);
         assert!(get(&c).is_none());
         // a chat was open when the PC went off
-        let open = Shelf { ts: 1, sessions: vec![Saved { id: 24, title: "x".into(), working: true, ai: ChatAi::default() }], ..Default::default() };
+        let open = Shelf { ts: 1, sessions: vec![Saved { id: 24, title: "x".into(), working: true, ai: ChatAi::default(), agent: false }], ..Default::default() };
         put(&c, LIVE, Some(&open));
-        on_start(&c);
+        on_start(&c, None);
         let s = get(&c).unwrap();
         assert_eq!((s.sessions.len(), s.sessions[0].id, s.by_owner), (1, 24, false));
         // the left-over list is used once
@@ -213,8 +256,24 @@ mod tests {
         let mine = Shelf { by_owner: true, sessions: vec![Saved { id: 7, ..Default::default() }], ..Default::default() };
         put(&c, KEY, Some(&mine));
         put(&c, LIVE, Some(&open));
-        on_start(&c);
+        on_start(&c, None);
         assert_eq!(get(&c).unwrap().sessions[0].id, 7);
+        // …but what that restart cut off joins it instead of being dropped (ISSUE-250)
+        assert_eq!(get(&c).unwrap().sessions.iter().map(|s| s.id).collect::<Vec<_>>(), vec![7, 24]);
+        // chats that were only open (no AI working) are not offered after a restart (ISSUE-188)…
+        put(&c, KEY, None);
+        let idle = Shelf { ts: 2, sessions: vec![Saved { id: 26, ..Default::default() }, Saved { id: 27, working: true, ..Default::default() }, Saved { id: 29, ..Default::default() }], ..Default::default() };
+        put(&c, LIVE, Some(&idle));
+        on_start(&c, None);
+        assert_eq!(get(&c).unwrap().sessions.iter().map(|s| s.id).collect::<Vec<_>>(), vec![27]);
+        put(&c, KEY, None);
+        put(&c, LIVE, Some(&Shelf { sessions: vec![Saved { id: 26, ..Default::default() }], ..Default::default() }));
+        on_start(&c, None);
+        assert!(get(&c).is_none());
+        // …and an old offer of idle chats only goes away at the next start
+        put(&c, KEY, Some(&Shelf { sessions: vec![Saved { id: 32, ..Default::default() }], ..Default::default() }));
+        on_start(&c, None);
+        assert!(get(&c).is_none());
         let _ = std::fs::remove_file(&path);
     }
 }
